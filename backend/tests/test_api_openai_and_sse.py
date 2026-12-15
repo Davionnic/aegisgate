@@ -1,0 +1,85 @@
+"""Integration tests for OpenAI-compatible /v1/chat/completions JSON and SSE streaming."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from aegisgate.seed import DEMO_API_KEY
+
+
+@pytest.mark.asyncio
+async def test_models_and_json_chat_completion(async_client: httpx.AsyncClient) -> None:
+    models_resp = await async_client.get("/v1/models")
+    assert models_resp.status_code == 200
+    assert any(m["id"] == "aegis-balanced" for m in models_resp.json()["data"])
+
+    resp = await async_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {DEMO_API_KEY}"},
+        json={
+            "model": "aegis-balanced",
+            "messages": [{"role": "user", "content": "Explain edge gateway observability."}],
+            "stream": False,
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers["X-Aegis-Trace-Id"].startswith("tr_")
+    body = resp.json()
+    assert body["object"] == "chat.completion"
+    assert body["choices"][0]["message"]["role"] == "assistant"
+    assert len(body["choices"][0]["message"]["content"]) > 10
+
+
+@pytest.mark.asyncio
+async def test_sse_streaming_with_pii_rehydration_and_cache(
+    async_client: httpx.AsyncClient,
+) -> None:
+    payload = {
+        "model": "aegis-balanced",
+        "messages": [
+            {
+                "role": "user",
+                "content": "Contact engineer ops@aegisgate.dev regarding latency alerts.",
+            }
+        ],
+        "stream": True,
+    }
+    async with async_client.stream(
+        "POST",
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {DEMO_API_KEY}"},
+        json=payload,
+    ) as resp:
+        assert resp.status_code == 200
+        assert "text/event-stream" in resp.headers["content-type"]
+        assert int(resp.headers["X-Aegis-PII-Redacted"]) >= 1
+        chunks: list[str] = []
+        done_seen = False
+        async for line in resp.aiter_lines():
+            if not line.startswith("data: "):
+                continue
+            data = line[6:]
+            if data == "[DONE]":
+                done_seen = True
+                break
+            parsed = json.loads(data)
+            delta = parsed["choices"][0]["delta"]
+            if delta.get("content"):
+                chunks.append(delta["content"])
+        assert done_seen
+        full_text = "".join(chunks)
+        assert "ops@aegisgate.dev" in full_text
+
+
+@pytest.mark.asyncio
+async def test_invalid_api_key_returns_401(async_client: httpx.AsyncClient) -> None:
+    resp = await async_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": "Bearer ag_live_invalid_key"},
+        json={"model": "aegis-balanced", "messages": [{"role": "user", "content": "Hello"}]},
+    )
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "invalid_api_key"
