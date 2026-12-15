@@ -1,0 +1,179 @@
+"""Control-plane management schemas for tenants, virtual keys, policies, and chaos."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class TenantCreate(BaseModel):
+    """Create a new isolated tenant workspace."""
+
+    name: str = Field(min_length=2, max_length=120)
+    slug: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9-]+$")
+    monthly_budget_usd: float = Field(default=50.0, gt=0.0)
+
+
+class TenantRead(BaseModel):
+    """Serialized tenant summary."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    slug: str
+    monthly_budget_usd: float
+    spent_usd: float
+    is_active: bool
+    created_at: datetime
+
+
+class VirtualKeyCreate(BaseModel):
+    """Issue a new virtual API key scoped to a tenant."""
+
+    tenant_id: str
+    name: str = Field(min_length=2, max_length=120)
+    scopes: list[str] = Field(default_factory=lambda: ["chat", "telemetry:read"])
+    rpm_limit: int = Field(default=60, ge=1, le=100000)
+    tpm_limit: int = Field(default=60000, ge=100, le=10000000)
+    monthly_budget_usd: float = Field(default=25.0, gt=0.0)
+    default_policy_slug: str = Field(default="balanced-prod")
+
+
+class VirtualKeyRead(BaseModel):
+    """Serialized virtual key metadata (raw secret is never returned after creation)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    tenant_id: str
+    name: str
+    key_prefix: str
+    scopes: list[str]
+    rpm_limit: int
+    tpm_limit: int
+    monthly_budget_usd: float
+    spent_usd: float
+    default_policy_slug: str
+    is_active: bool
+    last_used_at: datetime | None
+    created_at: datetime
+
+
+class VirtualKeyCreatedResponse(VirtualKeyRead):
+    """One-time response exposing the freshly minted raw virtual key."""
+
+    raw_key: str
+
+
+class RoutingPolicyCreate(BaseModel):
+    """Create a new gateway routing and guardrail policy."""
+
+    slug: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9-]+$")
+    name: str = Field(min_length=2, max_length=120)
+    description: str = ""
+    strategy: str = "priority"
+    primary_provider: str = "groq"
+    fallback_chain: list[str] = Field(
+        default_factory=lambda: ["groq", "openai", "anthropic", "mock"]
+    )
+    canary_weights: dict[str, float] = Field(default_factory=dict)
+    shadow_provider: str | None = None
+    cache_enabled: bool = True
+    semantic_threshold: float = Field(default=0.88, ge=0.5, le=0.999)
+    pii_mode: str = "vault_rehydrate"
+    block_injections: bool = True
+    injection_threshold: float = Field(default=0.65, ge=0.1, le=1.0)
+
+
+class RoutingPolicyUpdate(BaseModel):
+    """Partial update to an existing routing policy."""
+
+    name: str | None = None
+    description: str | None = None
+    strategy: str | None = None
+    primary_provider: str | None = None
+    fallback_chain: list[str] | None = None
+    canary_weights: dict[str, float] | None = None
+    shadow_provider: str | None = None
+    cache_enabled: bool | None = None
+    semantic_threshold: float | None = Field(default=None, ge=0.5, le=0.999)
+    pii_mode: str | None = None
+    block_injections: bool | None = None
+    injection_threshold: float | None = Field(default=None, ge=0.1, le=1.0)
+
+
+class RoutingPolicyRead(BaseModel):
+    """Serialized routing policy."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    slug: str
+    name: str
+    description: str
+    strategy: str
+    primary_provider: str
+    fallback_chain: list[str]
+    canary_weights: dict[str, float]
+    shadow_provider: str | None
+    cache_enabled: bool
+    semantic_threshold: float
+    pii_mode: str
+    block_injections: bool
+    injection_threshold: float
+    is_default: bool
+    created_at: datetime
+
+
+class ChaosConfigUpdate(BaseModel):
+    """Runtime chaos fault injection parameters for a provider."""
+
+    enabled: bool | None = None
+    weight: float | None = Field(default=None, ge=0.0, le=100.0)
+    chaos_error_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    chaos_latency_ms: int | None = Field(default=None, ge=0, le=10000)
+    chaos_force_status: int | None = None
+
+
+class ProviderHealthRead(BaseModel):
+    """Live provider status merging DB config and in-memory circuit-breaker metrics."""
+
+    provider: str
+    display_name: str
+    default_model: str
+    enabled: bool
+    live_key_configured: bool
+    weight: float
+    circuit_state: str
+    failure_count: int
+    success_count: int
+    ewma_latency_ms: float
+    chaos_error_rate: float
+    chaos_latency_ms: int
+    chaos_force_status: int | None = None
+
+
+class WebhookCreate(BaseModel):
+    """Register an HMAC-signed alert webhook."""
+
+    tenant_id: str
+    url: str = Field(min_length=8, max_length=500)
+    secret: str = Field(min_length=8, max_length=128)
+    events: list[str] = Field(
+        default_factory=lambda: ["budget.threshold", "circuit.opened", "guardrail.blocked"]
+    )
+
+
+class WebhookRead(BaseModel):
+    """Serialized webhook registration (secret masked)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    tenant_id: str
+    url: str
+    events: list[str]
+    is_active: bool
+    created_at: datetime
