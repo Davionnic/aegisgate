@@ -1,0 +1,52 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: aegisgate-backend
+    ports:
+      - "8000:8000"
+    environment:
+      AEGISGATE_ENV: ${AEGISGATE_ENV:-production}
+      AEGISGATE_DATABASE_URL: ${AEGISGATE_DATABASE_URL:-sqlite+aiosqlite:////data/aegisgate.db}
+      AEGISGATE_ADMIN_API_KEY: ${AEGISGATE_ADMIN_API_KEY:-ag_admin_dev_secret}
+      AEGISGATE_AUTO_SEED: ${AEGISGATE_AUTO_SEED:-true}
+      AEGISGATE_DEFAULT_CACHE_TTL_SECONDS: ${AEGISGATE_DEFAULT_CACHE_TTL_SECONDS:-3600}
+      AEGISGATE_DEFAULT_SEMANTIC_THRESHOLD: ${AEGISGATE_DEFAULT_SEMANTIC_THRESHOLD:-0.88}
+      AEGISGATE_CIRCUIT_FAILURE_THRESHOLD: ${AEGISGATE_CIRCUIT_FAILURE_THRESHOLD:-3}
+      AEGISGATE_CIRCUIT_RECOVERY_SECONDS: ${AEGISGATE_CIRCUIT_RECOVERY_SECONDS:-30}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    volumes:
+      - aegisgate_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: aegisgate-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  aegisgate_data:
