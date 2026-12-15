@@ -1,0 +1,1 @@
+"""AegisGate Rich CLI package."""

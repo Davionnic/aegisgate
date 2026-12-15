@@ -1,0 +1,21 @@
+# Declarative AegisGate benchmark scenario
+# Run with: aegisgate run-config examples/gateway_bench.yaml
+
+name: aegisgate-production-smoke
+description: >-
+  Mixed traffic workload exercising L1/L2 semantic caching, bidirectional PII
+  vaulting/rehydration, prompt-injection blocking, and failover resilience.
+
+# Target execution settings
+in_process: true
+requests: 32
+concurrency: 6
+policy: balanced-prod
+
+# Workload composition toggles
+include_semantic_repeats: true
+include_pii_samples: true
+include_injection_probes: true
+
+# Quality gate assertion (fraction of non-blocked requests that must succeed)
+min_success_rate: 0.85
