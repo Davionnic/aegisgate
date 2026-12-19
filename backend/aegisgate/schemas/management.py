@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -223,6 +224,16 @@ class WebhookCreate(BaseModel):
     events: list[str] = Field(
         default_factory=lambda: ["budget.threshold", "circuit.opened", "guardrail.blocked"]
     )
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, value: str) -> str:
+        # Delivery uses httpx, which cannot send to non-http(s) or relative targets.
+        candidate = value.strip()
+        parsed = urlsplit(candidate)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("Webhook url must be an absolute http:// or https:// URL")
+        return candidate
 
 
 class WebhookRead(BaseModel):
