@@ -35,6 +35,15 @@ class TenantCreate(BaseModel):
     slug: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9-]+$")
     monthly_budget_usd: float = Field(default=50.0, gt=0.0)
 
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        # min_length counts spaces, so "   " would otherwise be accepted.
+        stripped = value.strip()
+        if len(stripped) < 2:
+            raise ValueError("tenant name must contain at least 2 non-whitespace characters")
+        return stripped
+
 
 class TenantRead(BaseModel):
     """Serialized tenant summary."""
