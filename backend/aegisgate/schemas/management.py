@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from aegisgate.domain.enums import PIIMode, ProviderName, RoutingStrategy
+from aegisgate.domain.enums import KeyScope, PIIMode, ProviderName, RoutingStrategy
 
 
 def _normalize_choice(value: str | None, allowed: type[StrEnum], label: str) -> str | None:
@@ -60,6 +60,25 @@ class VirtualKeyCreate(BaseModel):
     tpm_limit: int = Field(default=60000, ge=100, le=10000000)
     monthly_budget_usd: float = Field(default=25.0, gt=0.0)
     default_policy_slug: str = Field(default="balanced-prod")
+
+    @field_validator("scopes")
+    @classmethod
+    def _check_scopes(cls, value: list[str]) -> list[str]:
+        # Unknown scopes are never granted by has_scope(), so a typo such as
+        # "chatt" would silently mint a key that cannot call the gateway.
+        allowed = {scope.value for scope in KeyScope} | {"*"}
+        normalized: list[str] = []
+        for scope in value:
+            item = scope.strip().lower()
+            if item not in allowed:
+                raise ValueError(
+                    f"Unknown key scope '{scope}'. Supported: {', '.join(sorted(allowed))}"
+                )
+            if item not in normalized:
+                normalized.append(item)
+        if not normalized:
+            raise ValueError("At least one key scope is required")
+        return normalized
 
 
 class VirtualKeyRead(BaseModel):

@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aegisgate.api.deps import get_db_session
-from aegisgate.db.models import Tenant, VirtualKey, WebhookEndpoint
+from aegisgate.db.models import RoutingPolicy, Tenant, VirtualKey, WebhookEndpoint
 from aegisgate.finops.auth import generate_virtual_key
 from aegisgate.schemas.management import (
     TenantCreate,
@@ -72,6 +72,16 @@ async def create_virtual_key(
     tenant = await session.get(Tenant, payload.tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="Tenant not found")
+    policy = (
+        await session.execute(
+            select(RoutingPolicy).where(RoutingPolicy.slug == payload.default_policy_slug)
+        )
+    ).scalar_one_or_none()
+    if policy is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Default policy '{payload.default_policy_slug}' not found",
+        )
 
     raw_key, key_prefix, key_hash = generate_virtual_key("live")
     vkey = VirtualKey(
