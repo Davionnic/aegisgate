@@ -215,6 +215,14 @@ class ChaosConfigUpdate(BaseModel):
     chaos_latency_ms: int | None = Field(default=None, ge=0, le=10000)
     chaos_force_status: int | None = None
 
+    @field_validator("chaos_force_status")
+    @classmethod
+    def _check_force_status(cls, value: int | None) -> int | None:
+        # The forced status is raised as an upstream error; only error codes make sense.
+        if value is not None and not 400 <= value <= 599:
+            raise ValueError("chaos_force_status must be an HTTP error status between 400 and 599")
+        return value
+
 
 class ProviderHealthRead(BaseModel):
     """Live provider status merging DB config and in-memory circuit-breaker metrics."""
