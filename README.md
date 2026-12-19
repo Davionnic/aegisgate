@@ -160,7 +160,7 @@ aegisgate run-config examples/gateway_bench.yaml
 
 | Setting / Value | Behavior |
 | :--- | :--- |
-| `pii_mode: vault_rehydrate` | Replaces outbound PII (email, SSN, credit card, phone, secrets) with `{{PII_*}}` placeholders and transparently rehydrates inbound JSON and SSE streams. |
+| `pii_mode: vault_rehydrate` | Replaces outbound PII (email, SSN, credit card, phone, secrets) with `[PII_*]` placeholders and transparently rehydrates inbound JSON and SSE streams. |
 | `pii_mode: redact_only` | Permanently masks outbound PII without rehydrating responses. |
 | `pii_mode: off` | Disables PII scanning for trusted internal workloads. |
 | `block_injections: true` | Scores prompts against injection/jailbreak heuristics and blocks requests scoring $\ge$ `injection_threshold` (default `0.65`) with `GuardrailAction.BLOCKED`. |

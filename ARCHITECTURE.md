@@ -40,7 +40,7 @@ sequenceDiagram
         FW->>DB: Persist blocked trace + emit guardrail.blocked webhook
         FW-->>Client: 400 Guardrail Blocked (X-Aegis-Guardrail-Action: blocked)
     end
-    FW-->>API: Sanitized messages + ephemeral vault_map ({{PII_*}} -> raw)
+    FW-->>API: Sanitized messages + ephemeral vault_map ([PII_*] -> raw)
 
     alt cache_enabled && !cache_bypass && !vault_map
         API->>Cache: Lookup L1 (SHA-256 exact) -> L2 (Cosine semantic >= threshold)
@@ -61,7 +61,7 @@ sequenceDiagram
         end
     end
 
-    Router->>FW: Rehydrate {{PII_*}} tokens (buffered for SSE chunk boundaries)
+    Router->>FW: Rehydrate [PII_*] tokens (buffered for SSE chunk boundaries)
     FW-->>Client: Final JSON or SSE stream + X-Aegis-* telemetry headers
     API->>Cache: Populate L1/L2 cache (only when response is non-PII & cacheable)
     API->>DB: Persist RequestTrace, spans_json, token/cost ledger updates
@@ -141,23 +141,23 @@ When a policy runs with `pii_mode: vault_rehydrate`, sensitive entities never re
 
 ### Outbound Vaulting
 1. Outbound messages are scanned for structured PII patterns (emails, SSNs, credit cards with Luhn validation, phone numbers, API keys/secrets, IPv4 addresses).
-2. Each unique match is replaced with a deterministic, model-friendly placeholder token such as `{{PII_EMAIL_1}}` or `{{PII_SSN_1}}`.
-3. A request-scoped `vault_map: dict[str, str]` stores `{"{{PII_EMAIL_1}}": "ada.lovelace@example.com"}` strictly in RAM for the duration of the request; it is never persisted to disk or telemetry logs.
+2. Each unique match is replaced with a deterministic, model-friendly placeholder token such as `[PII_EMAIL_1]` or `[PII_SSN_1]`.
+3. A request-scoped `vault_map: dict[str, str]` stores `{"[PII_EMAIL_1]": "ada.lovelace@example.com"}` strictly in RAM for the duration of the request; it is never persisted to disk or telemetry logs.
 
 ### Inbound SSE Chunk-Boundary Buffering
-LLMs stream arbitrary subword tokens, meaning a placeholder like `{{PII_EMAIL_1}}` can be split across multiple SSE frames:
+LLMs stream arbitrary subword tokens, meaning a placeholder like `[PII_EMAIL_1]` can be split across multiple SSE frames:
 
 ```text
-Chunk 1: "Confirmation sent to {{"
+Chunk 1: "Confirmation sent to ["
 Chunk 2: "PII_EMAIL"
-Chunk 3: "_1}} for ticket #4821."
+Chunk 3: "_1] for ticket #4821."
 ```
 
-A naive per-chunk `str.replace()` would leak raw `{{PII_EMAIL_1}}` fragments. AegisGate solves this with a **streaming prefix-hold rehydrator**:
+A naive per-chunk `str.replace()` would leak raw `[PII_EMAIL_1]` fragments. AegisGate solves this with a **streaming prefix-hold rehydrator**:
 
 1. Incoming deltas append to a small lookahead buffer.
-2. Any complete `{{PII_[A-Z0-9_]+}}` token in the buffer is immediately replaced via `vault_map`.
-3. Before flushing text to the SSE stream, the rehydrator checks whether the buffer tail ends with a partial prefix of `{{PII_` (e.g., `{`, `{{`, `{{P`, `{{PII_EM`) or an unclosed `{{PII_...` sequence (bounded by a max token length cap).
+2. Any complete placeholder from `vault_map` (tokens look like `[PII_EMAIL_1]`) in the buffer is immediately replaced via `vault_map`.
+3. Before flushing text to the SSE stream, the rehydrator looks for the earliest `[` in the buffer whose tail is a proper prefix of one of the placeholders in `vault_map` (e.g., `[`, `[P`, `[PII_EM`).
 4. All safe text preceding the potential token boundary is flushed immediately—preserving low TTFT—while only the trailing suspect prefix is held until the next chunk arrives (or flushed on stream termination).
 
 ---
