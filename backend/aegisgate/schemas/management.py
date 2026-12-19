@@ -3,8 +3,28 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from aegisgate.domain.enums import PIIMode, ProviderName, RoutingStrategy
+
+
+def _normalize_choice(value: str | None, allowed: type[StrEnum], label: str) -> str | None:
+    """Lower-case and validate an enum-backed policy field."""
+    if value is None:
+        return None
+    normalized = value.strip().lower()
+    choices = {member.value for member in allowed}
+    if normalized not in choices:
+        raise ValueError(f"Unknown {label} '{value}'. Supported: {', '.join(sorted(choices))}")
+    return normalized
+
+
+def _normalize_providers(values: list[str] | None) -> list[str] | None:
+    if values is None:
+        return None
+    return [_normalize_choice(v, ProviderName, "provider") or "" for v in values]
 
 
 class TenantCreate(BaseModel):
@@ -86,6 +106,26 @@ class RoutingPolicyCreate(BaseModel):
     block_injections: bool = True
     injection_threshold: float = Field(default=0.65, ge=0.1, le=1.0)
 
+    @field_validator("strategy")
+    @classmethod
+    def _check_strategy(cls, value: str) -> str:
+        return _normalize_choice(value, RoutingStrategy, "routing strategy") or value
+
+    @field_validator("pii_mode")
+    @classmethod
+    def _check_pii_mode(cls, value: str) -> str:
+        return _normalize_choice(value, PIIMode, "PII mode") or value
+
+    @field_validator("primary_provider", "shadow_provider")
+    @classmethod
+    def _check_provider(cls, value: str | None) -> str | None:
+        return _normalize_choice(value, ProviderName, "provider")
+
+    @field_validator("fallback_chain")
+    @classmethod
+    def _check_fallback_chain(cls, value: list[str]) -> list[str]:
+        return _normalize_providers(value) or []
+
 
 class RoutingPolicyUpdate(BaseModel):
     """Partial update to an existing routing policy."""
@@ -102,6 +142,26 @@ class RoutingPolicyUpdate(BaseModel):
     pii_mode: str | None = None
     block_injections: bool | None = None
     injection_threshold: float | None = Field(default=None, ge=0.1, le=1.0)
+
+    @field_validator("strategy")
+    @classmethod
+    def _check_strategy(cls, value: str | None) -> str | None:
+        return _normalize_choice(value, RoutingStrategy, "routing strategy")
+
+    @field_validator("pii_mode")
+    @classmethod
+    def _check_pii_mode(cls, value: str | None) -> str | None:
+        return _normalize_choice(value, PIIMode, "PII mode")
+
+    @field_validator("primary_provider", "shadow_provider")
+    @classmethod
+    def _check_provider(cls, value: str | None) -> str | None:
+        return _normalize_choice(value, ProviderName, "provider")
+
+    @field_validator("fallback_chain")
+    @classmethod
+    def _check_fallback_chain(cls, value: list[str] | None) -> list[str] | None:
+        return _normalize_providers(value)
 
 
 class RoutingPolicyRead(BaseModel):
@@ -125,7 +185,6 @@ class RoutingPolicyRead(BaseModel):
     injection_threshold: float
     is_default: bool
     created_at: datetime
-
 
 class ChaosConfigUpdate(BaseModel):
     """Runtime chaos fault injection parameters for a provider."""
