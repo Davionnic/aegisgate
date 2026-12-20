@@ -28,6 +28,14 @@ def _normalize_providers(values: list[str] | None) -> list[str] | None:
     return [_normalize_choice(v, ProviderName, "provider") or "" for v in values]
 
 
+def _strip_required_name(value: str, label: str) -> str:
+    # min_length counts spaces, so "   " would otherwise be accepted.
+    stripped = value.strip()
+    if len(stripped) < 2:
+        raise ValueError(f"{label} must contain at least 2 non-whitespace characters")
+    return stripped
+
+
 class TenantCreate(BaseModel):
     """Create a new isolated tenant workspace."""
 
@@ -38,11 +46,7 @@ class TenantCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def _strip_name(cls, value: str) -> str:
-        # min_length counts spaces, so "   " would otherwise be accepted.
-        stripped = value.strip()
-        if len(stripped) < 2:
-            raise ValueError("tenant name must contain at least 2 non-whitespace characters")
-        return stripped
+        return _strip_required_name(value, "tenant name")
 
 
 class TenantRead(BaseModel):
@@ -69,6 +73,11 @@ class VirtualKeyCreate(BaseModel):
     tpm_limit: int = Field(default=60000, ge=100, le=10000000)
     monthly_budget_usd: float = Field(default=25.0, gt=0.0)
     default_policy_slug: str = Field(default="balanced-prod")
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        return _strip_required_name(value, "virtual key name")
 
     @field_validator("scopes")
     @classmethod
@@ -135,6 +144,11 @@ class RoutingPolicyCreate(BaseModel):
     block_injections: bool = True
     injection_threshold: float = Field(default=0.65, ge=0.1, le=1.0)
 
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        return _strip_required_name(value, "policy name")
+
     @field_validator("strategy")
     @classmethod
     def _check_strategy(cls, value: str) -> str:
@@ -171,6 +185,13 @@ class RoutingPolicyUpdate(BaseModel):
     pii_mode: str | None = None
     block_injections: bool | None = None
     injection_threshold: float | None = Field(default=None, ge=0.1, le=1.0)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _strip_required_name(value, "policy name")
 
     @field_validator("strategy")
     @classmethod
