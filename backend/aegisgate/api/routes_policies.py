@@ -72,6 +72,23 @@ async def create_policy(
     return policy
 
 
+NON_NULLABLE_POLICY_FIELDS = frozenset(
+    {
+        "name",
+        "description",
+        "strategy",
+        "primary_provider",
+        "fallback_chain",
+        "canary_weights",
+        "cache_enabled",
+        "semantic_threshold",
+        "pii_mode",
+        "block_injections",
+        "injection_threshold",
+    }
+)
+
+
 @router.patch("/policies/{slug}", response_model=RoutingPolicyRead)
 async def update_policy(
     slug: str,
@@ -84,7 +101,14 @@ async def update_policy(
     ).scalar_one_or_none()
     if policy is None:
         raise HTTPException(status_code=404, detail=f"Policy '{slug}' not found")
-    for field_name, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    for field_name, value in changes.items():
+        if value is None and field_name in NON_NULLABLE_POLICY_FIELDS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Policy field '{field_name}' cannot be null",
+            )
+    for field_name, value in changes.items():
         setattr(policy, field_name, value)
     await session.commit()
     await session.refresh(policy)
