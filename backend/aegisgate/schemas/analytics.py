@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class SpanRead(BaseModel):
@@ -113,6 +113,26 @@ class GuardrailInspectRequest(BaseModel):
     pii_mode: str = "vault_rehydrate"
     block_injections: bool = True
     injection_threshold: float = Field(default=0.65, ge=0.1, le=1.0)
+
+    @field_validator("text")
+    @classmethod
+    def _reject_blank_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("text must not be blank")
+        return value
+
+    @field_validator("pii_mode")
+    @classmethod
+    def _check_pii_mode(cls, value: str) -> str:
+        from aegisgate.domain.enums import PIIMode
+
+        normalized = value.strip().lower()
+        allowed = {mode.value for mode in PIIMode}
+        if normalized not in allowed:
+            raise ValueError(
+                f"Unknown PII mode '{value}'. Supported: {', '.join(sorted(allowed))}"
+            )
+        return normalized
 
 
 class GuardrailFindingRead(BaseModel):

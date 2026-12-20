@@ -22,10 +22,7 @@ async def inspect_guardrails(
     gateway: GatewayService = Depends(get_gateway),
 ) -> GuardrailInspectResponse:
     """Run inbound prompt-injection and reversible PII vault analysis on arbitrary text."""
-    try:
-        pii_mode = PIIMode(payload.pii_mode.strip().lower())
-    except ValueError:
-        pii_mode = PIIMode.VAULT_REHYDRATE
+    pii_mode = PIIMode(payload.pii_mode)
 
     decision, vaulted_text, rehydrated_preview = gateway.firewall.inspect_text(
         payload.text,
