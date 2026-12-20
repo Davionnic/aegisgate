@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aegisgate.api.deps import get_db_session, get_gateway
 from aegisgate.core.gateway import GatewayService
 from aegisgate.db.models import RequestLog, RoutingPolicy
+from aegisgate.domain.enums import CacheHitTier, GuardrailAction
 from aegisgate.schemas.analytics import (
     CacheStatsRead,
     DemoCredentialsRead,
@@ -152,18 +153,18 @@ async def get_analytics_overview(
 async def list_traces(
     limit: int = Query(default=50, ge=1, le=200),
     provider: str | None = None,
-    cache_tier: str | None = None,
-    guardrail_action: str | None = None,
+    cache_tier: CacheHitTier | None = None,
+    guardrail_action: GuardrailAction | None = None,
     session: AsyncSession = Depends(get_db_session),
 ) -> list[RequestLog]:
     """List recent gateway traces with optional filtering."""
     stmt = select(RequestLog).order_by(RequestLog.created_at.desc()).limit(limit)
     if provider:
         stmt = stmt.where(RequestLog.provider_used == provider)
-    if cache_tier:
-        stmt = stmt.where(RequestLog.cache_tier == cache_tier)
-    if guardrail_action:
-        stmt = stmt.where(RequestLog.guardrail_action == guardrail_action)
+    if cache_tier is not None:
+        stmt = stmt.where(RequestLog.cache_tier == cache_tier.value)
+    if guardrail_action is not None:
+        stmt = stmt.where(RequestLog.guardrail_action == guardrail_action.value)
     return list((await session.execute(stmt)).scalars().all())
 
 
