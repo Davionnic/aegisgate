@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+import math
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -26,6 +27,20 @@ def _normalize_providers(values: list[str] | None) -> list[str] | None:
     if values is None:
         return None
     return [_normalize_choice(v, ProviderName, "provider") or "" for v in values]
+
+
+def _normalize_canary_weights(values: dict[str, float] | None) -> dict[str, float] | None:
+    if values is None:
+        return None
+    normalized: dict[str, float] = {}
+    for raw_provider, weight in values.items():
+        provider = _normalize_choice(raw_provider, ProviderName, "provider") or ""
+        if not math.isfinite(weight) or weight < 0.0:
+            raise ValueError(
+                f"canary_weights['{raw_provider}'] must be a finite non-negative number"
+            )
+        normalized[provider] = weight
+    return normalized
 
 
 def _strip_required_name(value: str, label: str) -> str:
@@ -169,6 +184,11 @@ class RoutingPolicyCreate(BaseModel):
     def _check_fallback_chain(cls, value: list[str]) -> list[str]:
         return _normalize_providers(value) or []
 
+    @field_validator("canary_weights")
+    @classmethod
+    def _check_canary_weights(cls, value: dict[str, float]) -> dict[str, float]:
+        return _normalize_canary_weights(value) or {}
+
 
 class RoutingPolicyUpdate(BaseModel):
     """Partial update to an existing routing policy."""
@@ -212,6 +232,11 @@ class RoutingPolicyUpdate(BaseModel):
     @classmethod
     def _check_fallback_chain(cls, value: list[str] | None) -> list[str] | None:
         return _normalize_providers(value)
+
+    @field_validator("canary_weights")
+    @classmethod
+    def _check_canary_weights(cls, value: dict[str, float] | None) -> dict[str, float] | None:
+        return _normalize_canary_weights(value)
 
 
 class RoutingPolicyRead(BaseModel):
