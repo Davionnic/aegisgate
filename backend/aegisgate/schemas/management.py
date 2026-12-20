@@ -317,6 +317,20 @@ class WebhookCreate(BaseModel):
             raise ValueError("Webhook url must be an absolute http:// or https:// URL")
         return candidate
 
+    @field_validator("events")
+    @classmethod
+    def _check_events(cls, value: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for event in value:
+            item = event.strip().lower()
+            if not item:
+                raise ValueError("Webhook event names must not be blank")
+            if item not in normalized:
+                normalized.append(item)
+        if not normalized:
+            raise ValueError("At least one webhook event is required")
+        return normalized
+
 
 class WebhookRead(BaseModel):
     """Serialized webhook registration (secret masked)."""
