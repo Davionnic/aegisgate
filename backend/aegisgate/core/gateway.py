@@ -385,6 +385,22 @@ class GatewayService:
                 vkey.default_policy_slug,
             )
 
+            with collector.span("finops_budget_check") as attrs:
+                budget = BudgetEnforcer.check(
+                    tenant_budget=tenant.monthly_budget_usd,
+                    tenant_spent=tenant.spent_usd,
+                    key_budget=vkey.monthly_budget_usd,
+                    key_spent=vkey.spent_usd,
+                )
+                attrs["allowed"] = budget.allowed
+                attrs["utilization_pct"] = budget.utilization_pct
+                if not budget.allowed:
+                    raise GatewayError(
+                        402,
+                        "budget_exceeded",
+                        budget.reason or "Monthly USD budget exhausted",
+                    )
+
             estimated_tokens = estimate_messages_tokens(turns) + min(payload.max_tokens, 256)
             with collector.span("rate_limit_check") as attrs:
                 rl = self.rate_limiter.check_and_consume(
@@ -401,22 +417,6 @@ class GatewayService:
                         "rate_limit_exceeded",
                         rl.reason or "Rate limit exceeded",
                         headers={"Retry-After": str(max(1, int(rl.retry_after_seconds)))},
-                    )
-
-            with collector.span("finops_budget_check") as attrs:
-                budget = BudgetEnforcer.check(
-                    tenant_budget=tenant.monthly_budget_usd,
-                    tenant_spent=tenant.spent_usd,
-                    key_budget=vkey.monthly_budget_usd,
-                    key_spent=vkey.spent_usd,
-                )
-                attrs["allowed"] = budget.allowed
-                attrs["utilization_pct"] = budget.utilization_pct
-                if not budget.allowed:
-                    raise GatewayError(
-                        402,
-                        "budget_exceeded",
-                        budget.reason or "Monthly USD budget exhausted",
                     )
 
             pii_mode = _coerce_pii_mode(policy.pii_mode)
@@ -899,6 +899,31 @@ class GatewayService:
                 await self.executor.execute_stream(req, ctx.candidates)
             )
         except ProviderTransientError as exc:
+            await self._record_log_and_spend(
+                trace_id=ctx.trace_id,
+                tenant_id=ctx.tenant.id,
+                key_id=ctx.vkey.id,
+                policy_slug=ctx.policy.slug,
+                model_requested=req.model,
+                provider_used=exc.provider,
+                model_used=req.model,
+                status_code=503,
+                stream=True,
+                cache_tier=cache_tier,
+                prompt_tokens=estimate_messages_tokens(req.messages),
+                completion_tokens=0,
+                cost_usd=0.0,
+                saved_cost_usd=0.0,
+                ttft_ms=ctx.collector.elapsed_ms,
+                total_latency_ms=ctx.collector.elapsed_ms,
+                failover_count=max(0, len(ctx.candidates) - 1),
+                pii_redactions=ctx.pii_redactions,
+                guardrail_action=ctx.guardrail_action,
+                guardrail_reason=exc.message,
+                prompt_preview=ctx.prompt_preview,
+                response_preview="",
+                spans=ctx.collector.spans,
+            )
             raise GatewayError(503, "upstream_unavailable", exc.message) from exc
 
         for span in attempt_spans:
