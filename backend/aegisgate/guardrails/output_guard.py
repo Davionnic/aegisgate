@@ -79,6 +79,15 @@ class OutputGuardrail:
             else:
                 try:
                     jsonschema.validate(instance=parsed, schema=response_schema)
+                except jsonschema.SchemaError as exc:
+                    findings.append(
+                        GuardrailFinding(
+                            category="output_schema",
+                            rule="invalid_schema",
+                            severity=0.80,
+                            snippet=exc.message[:160],
+                        )
+                    )
                 except jsonschema.ValidationError as exc:
                     findings.append(
                         GuardrailFinding(
