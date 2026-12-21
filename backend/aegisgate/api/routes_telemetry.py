@@ -213,15 +213,18 @@ async def stream_telemetry_events(
     async def _event_generator() -> AsyncIterator[str]:
         for recent in gateway.event_bus.recent_events(limit=8):
             yield f"data: {json.dumps(recent)}\n\n"
-        subscriber = gateway.event_bus.subscribe()
-        while True:
-            try:
-                event = await asyncio.wait_for(anext(subscriber), timeout=15.0)
-                yield f"data: {json.dumps(event)}\n\n"
-            except TimeoutError:
-                yield ": keepalive\n\n"
-            except (StopAsyncIteration, asyncio.CancelledError):
-                break
+        queue = await gateway.event_bus.subscribe_queue()
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield f"data: {json.dumps(event)}\n\n"
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                except asyncio.CancelledError:
+                    break
+        finally:
+            gateway.event_bus.unsubscribe_queue(queue)
 
     return StreamingResponse(
         _event_generator(),

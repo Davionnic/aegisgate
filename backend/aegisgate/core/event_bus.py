@@ -32,16 +32,25 @@ class TelemetryEventBus:
         items = list(self._history)
         return items[-limit:]
 
-    async def subscribe(self) -> AsyncIterator[dict[str, Any]]:
-        """Yield live telemetry events as they arrive."""
+    async def subscribe_queue(self) -> asyncio.Queue[dict[str, Any]]:
+        """Register and return a raw event queue for long-lived subscribers."""
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=128)
         self._subscribers.add(queue)
+        return queue
+
+    def unsubscribe_queue(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
+        """Detach a previously registered subscriber queue."""
+        self._subscribers.discard(queue)
+
+    async def subscribe(self) -> AsyncIterator[dict[str, Any]]:
+        """Yield live telemetry events as they arrive."""
+        queue = await self.subscribe_queue()
         try:
             while True:
                 event = await queue.get()
                 yield event
         finally:
-            self._subscribers.discard(queue)
+            self.unsubscribe_queue(queue)
 
     def clear(self) -> None:
         """Reset buffered history (used between isolated tests)."""
