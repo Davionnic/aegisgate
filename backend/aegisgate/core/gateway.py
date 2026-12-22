@@ -431,6 +431,11 @@ class GatewayService:
                 attrs["risk_score"] = round(decision.risk_score, 3)
                 attrs["pii_count"] = len(decision.vault_map)
 
+            sanitized_preview = next(
+                (t.content for t in reversed(decision.sanitized_messages) if t.role == "user"),
+                decision.sanitized_messages[-1].content if decision.sanitized_messages else "",
+            )
+
             if decision.action == GuardrailAction.BLOCKED:
                 await self._record_log_and_spend(
                     trace_id=trace_id,
@@ -453,7 +458,7 @@ class GatewayService:
                     pii_redactions=len(decision.vault_map),
                     guardrail_action=GuardrailAction.BLOCKED,
                     guardrail_reason=decision.reason,
-                    prompt_preview=last_user,
+                    prompt_preview=sanitized_preview,
                     response_preview="",
                     spans=collector.spans,
                 )
@@ -522,7 +527,7 @@ class GatewayService:
             guardrail_reason=decision.reason,
             vault_map=decision.vault_map,
             pii_redactions=len(decision.vault_map),
-            prompt_preview=last_user,
+            prompt_preview=sanitized_preview,
             candidates=candidates,
             shadow_provider=shadow,
         )
