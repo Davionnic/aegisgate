@@ -128,3 +128,33 @@ async def test_gateway_automatic_failover_under_chaos_503(tmp_path: Path) -> Non
         assert hdr["X-Aegis-Failovers"] == "1"
     finally:
         await engine.dispose()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_gateway_fails_closed_when_all_providers_disabled(tmp_path: Path) -> None:
+    from sqlalchemy import update
+
+    from aegisgate.db.models import ProviderEndpointConfig
+
+    service, engine = await _build_service(tmp_path)
+    try:
+        async with service.session_factory() as session:
+            await session.execute(update(ProviderEndpointConfig).values(enabled=False))
+            await session.commit()
+
+        req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[
+                ChatMessageSchema(
+                    role="user",
+                    content="Should fail closed when every provider is disabled.",
+                )
+            ],
+            aegis_cache_bypass=True,
+        )
+        with pytest.raises(GatewayError) as exc_info:
+            await service.execute_chat(req, DEMO_API_KEY)
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.code == "upstream_unavailable"
+    finally:
+        await engine.dispose()  # type: ignore[attr-defined]

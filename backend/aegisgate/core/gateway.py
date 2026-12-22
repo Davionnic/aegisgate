@@ -484,7 +484,7 @@ class GatewayService:
                 circuit_registry=self.circuit_registry,
                 provider_registry=self.provider_registry,
                 weights=weight_map,
-                enabled_providers=enabled_providers or None,
+                enabled_providers=enabled_providers if provider_rows else None,
             )
 
         response_schema: dict[str, Any] | None = None
