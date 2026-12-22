@@ -178,3 +178,53 @@ def test_two_tier_cache_manager_l1_l2_miss_and_bypass() -> None:
     flushed = manager.stats()
     assert flushed["l1_entries"] == 0
     assert flushed["l2_entries"] == 0
+
+
+def test_cache_isolates_response_schema_and_conversation_context() -> None:
+    manager = TwoTierCacheManager()
+    turns = [ChatTurn(role="user", content="Summarize the quarterly report.")]
+    schema = {
+        "type": "object",
+        "properties": {"summary": {"type": "string"}},
+        "required": ["summary"],
+    }
+
+    manager.store("t1", "prod", "gpt-4o-mini", turns, _make_payload("plain text"))
+
+    tier_plain, hit_plain, _ = manager.lookup("t1", "prod", "gpt-4o-mini", turns)
+    assert tier_plain == CacheHitTier.L1_EXACT
+    assert hit_plain is not None and hit_plain.content == "plain text"
+
+    tier_schema, hit_schema, _ = manager.lookup(
+        "t1", "prod", "gpt-4o-mini", turns, response_schema=schema
+    )
+    assert tier_schema == CacheHitTier.MISS
+    assert hit_schema is None
+
+    manager.store(
+        "t1",
+        "prod",
+        "gpt-4o-mini",
+        turns,
+        _make_payload('{"summary":"ok"}'),
+        response_schema=schema,
+    )
+    tier_schema_hit, hit_schema_obj, _ = manager.lookup(
+        "t1", "prod", "gpt-4o-mini", turns, response_schema=schema
+    )
+    assert tier_schema_hit == CacheHitTier.L1_EXACT
+    assert hit_schema_obj is not None and hit_schema_obj.content == '{"summary":"ok"}'
+
+    # Same user prompt with different system prompts must not cross-hit L2 semantic cache
+    sys_a = [
+        ChatTurn(role="system", content="Respond as a legal advisor."),
+        ChatTurn(role="user", content="What is our annual refund policy?"),
+    ]
+    sys_b = [
+        ChatTurn(role="system", content="Respond as a pirate captain."),
+        ChatTurn(role="user", content="Tell me the yearly refund rules."),
+    ]
+    manager.store("t1", "prod", "gpt-4o-mini", sys_a, _make_payload("Legal answer."))
+    tier_sys_b, hit_sys_b, _ = manager.lookup("t1", "prod", "gpt-4o-mini", sys_b)
+    assert tier_sys_b == CacheHitTier.MISS
+    assert hit_sys_b is None

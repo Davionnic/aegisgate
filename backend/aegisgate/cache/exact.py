@@ -8,6 +8,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from aegisgate.domain.enums import ProviderName
 from aegisgate.domain.types import ChatTurn
@@ -52,13 +53,15 @@ class ExactCache:
         policy_slug: str,
         model: str,
         messages: Sequence[ChatTurn],
+        response_schema: dict[str, Any] | None = None,
     ) -> str:
-        """Build a deterministic SHA-256 cache key scoped to tenant, policy, and model."""
+        """Build a deterministic SHA-256 cache key scoped to tenant, policy, model, and schema."""
         canonical = {
             "tenant_id": tenant_id,
             "policy_slug": policy_slug,
             "model": model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "response_schema": response_schema,
         }
         raw = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hashlib.sha256(raw).hexdigest()

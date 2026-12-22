@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Sequence
+from typing import Any
 
 from aegisgate.cache.exact import CachedPayload, ExactCache
 from aegisgate.cache.semantic import SemanticCache
 from aegisgate.domain.enums import CacheHitTier
 from aegisgate.domain.types import ChatTurn
+
+
+def _canonical_digest(value: Any) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 class TwoTierCacheManager:
@@ -24,17 +32,41 @@ class TwoTierCacheManager:
         self.semantic = semantic_cache or SemanticCache(default_ttl_seconds=default_ttl_seconds)
 
     @staticmethod
-    def _build_namespace(tenant_id: str, policy_slug: str, model: str) -> str:
-        return f"{tenant_id}:{policy_slug}:{model}"
+    def _semantic_target_index(messages: Sequence[ChatTurn]) -> int | None:
+        for idx in range(len(messages) - 1, -1, -1):
+            if messages[idx].role == "user" and messages[idx].content.strip():
+                return idx
+        return len(messages) - 1 if messages else None
 
-    @staticmethod
-    def _extract_semantic_query(messages: Sequence[ChatTurn]) -> str:
-        for turn in reversed(messages):
-            if turn.role == "user" and turn.content.strip():
-                return turn.content
+    @classmethod
+    def _build_namespace(
+        cls,
+        tenant_id: str,
+        policy_slug: str,
+        model: str,
+        messages: Sequence[ChatTurn] | None = None,
+        response_schema: dict[str, Any] | None = None,
+    ) -> str:
+        parts = [tenant_id, policy_slug, model]
+        if response_schema is not None:
+            parts.append(f"schema={_canonical_digest(response_schema)}")
         if messages:
-            return messages[-1].content
-        return ""
+            target_idx = cls._semantic_target_index(messages)
+            context_turns = [
+                {"role": turn.role, "content": turn.content}
+                for idx, turn in enumerate(messages)
+                if idx != target_idx
+            ]
+            if context_turns:
+                parts.append(f"ctx={_canonical_digest(context_turns)}")
+        return ":".join(parts)
+
+    @classmethod
+    def _extract_semantic_query(cls, messages: Sequence[ChatTurn]) -> str:
+        target_idx = cls._semantic_target_index(messages)
+        if target_idx is None:
+            return ""
+        return messages[target_idx].content
 
     def lookup(
         self,
@@ -47,19 +79,32 @@ class TwoTierCacheManager:
         bypass: bool = False,
         temperature: float = 0.2,
         semantic_threshold: float = 0.88,
+        response_schema: dict[str, Any] | None = None,
     ) -> tuple[CacheHitTier, CachedPayload | None, float]:
         """Attempt L1 exact lookup, falling back to L2 semantic lookup."""
         if not enabled or bypass or temperature > 0.5:
             return CacheHitTier.BYPASSED, None, 0.0
 
-        exact_key = self.exact.build_key(tenant_id, policy_slug, model, messages)
+        exact_key = self.exact.build_key(
+            tenant_id,
+            policy_slug,
+            model,
+            messages,
+            response_schema=response_schema,
+        )
         exact_hit = self.exact.get(exact_key)
         if exact_hit is not None:
             return CacheHitTier.L1_EXACT, exact_hit, 1.0
 
         query_text = self._extract_semantic_query(messages)
         if query_text.strip():
-            namespace = self._build_namespace(tenant_id, policy_slug, model)
+            namespace = self._build_namespace(
+                tenant_id,
+                policy_slug,
+                model,
+                messages=messages,
+                response_schema=response_schema,
+            )
             semantic_hit = self.semantic.lookup(
                 namespace,
                 query_text,
@@ -83,6 +128,7 @@ class TwoTierCacheManager:
         bypass: bool = False,
         temperature: float = 0.2,
         ttl_seconds: int | None = None,
+        response_schema: dict[str, Any] | None = None,
     ) -> None:
         """Populate both L1 exact and L2 semantic caches when cacheable."""
         if not enabled or bypass or temperature > 0.5:
@@ -104,12 +150,24 @@ class TwoTierCacheManager:
             )
         )
 
-        exact_key = self.exact.build_key(tenant_id, policy_slug, model, messages)
+        exact_key = self.exact.build_key(
+            tenant_id,
+            policy_slug,
+            model,
+            messages,
+            response_schema=response_schema,
+        )
         self.exact.put(exact_key, stored_payload)
 
         query_text = self._extract_semantic_query(messages)
         if query_text.strip():
-            namespace = self._build_namespace(tenant_id, policy_slug, model)
+            namespace = self._build_namespace(
+                tenant_id,
+                policy_slug,
+                model,
+                messages=messages,
+                response_schema=response_schema,
+            )
             self.semantic.store(namespace, query_text, stored_payload, ttl_seconds=effective_ttl)
 
     def flush(self) -> None:

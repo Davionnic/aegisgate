@@ -581,6 +581,7 @@ class GatewayService:
                 bypass=req.cache_bypass,
                 temperature=req.temperature,
                 semantic_threshold=ctx.policy.semantic_threshold,
+                response_schema=req.response_schema,
             )
             attrs["tier"] = cache_tier.value
             attrs["similarity"] = round(similarity, 4)
@@ -724,6 +725,7 @@ class GatewayService:
                 enabled=ctx.policy.cache_enabled,
                 bypass=req.cache_bypass,
                 temperature=req.temperature,
+                response_schema=req.response_schema,
             )
 
         with ctx.collector.span("pii_rehydrate") as attrs:
@@ -820,6 +822,7 @@ class GatewayService:
                 bypass=req.cache_bypass,
                 temperature=req.temperature,
                 semantic_threshold=ctx.policy.semantic_threshold,
+                response_schema=req.response_schema,
             )
             attrs["tier"] = cache_tier.value
             attrs["similarity"] = round(similarity, 4)
@@ -1006,6 +1009,7 @@ class GatewayService:
                 enabled=ctx.policy.cache_enabled,
                 bypass=req.cache_bypass,
                 temperature=req.temperature,
+                response_schema=req.response_schema,
             )
 
             await self._record_log_and_spend(
