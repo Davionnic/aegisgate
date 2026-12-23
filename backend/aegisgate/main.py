@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from aegisgate import __version__
 from aegisgate.api.routes_guardrails import router as guardrails_router
@@ -69,6 +73,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "X-Aegis-Cost-USD",
         ],
     )
+
+    def _sanitize_json_value(value: Any) -> Any:
+        if isinstance(value, float) and not math.isfinite(value):
+            return str(value)
+        if isinstance(value, dict):
+            return {k: _sanitize_json_value(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [_sanitize_json_value(v) for v in value]
+        return value
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        # FastAPI's default 422 encoder crashes with ValueError on NaN/Infinity inputs.
+        safe_errors = _sanitize_json_value(exc.errors())
+        return JSONResponse(status_code=422, content={"detail": safe_errors})
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, str]:

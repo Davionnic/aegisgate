@@ -56,7 +56,7 @@ class TenantCreate(BaseModel):
 
     name: str = Field(min_length=2, max_length=120)
     slug: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9-]+$")
-    monthly_budget_usd: float = Field(default=50.0, gt=0.0)
+    monthly_budget_usd: float = Field(default=50.0, gt=0.0, allow_inf_nan=False)
 
     @field_validator("name")
     @classmethod
@@ -86,7 +86,7 @@ class VirtualKeyCreate(BaseModel):
     scopes: list[str] = Field(default_factory=lambda: ["chat", "telemetry:read"])
     rpm_limit: int = Field(default=60, ge=1, le=100000)
     tpm_limit: int = Field(default=60000, ge=100, le=10000000)
-    monthly_budget_usd: float = Field(default=25.0, gt=0.0)
+    monthly_budget_usd: float = Field(default=25.0, gt=0.0, allow_inf_nan=False)
     default_policy_slug: str = Field(default="balanced-prod")
 
     @field_validator("name")
