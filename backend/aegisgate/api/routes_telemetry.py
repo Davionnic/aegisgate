@@ -101,6 +101,8 @@ async def get_analytics_overview(
         circuit_state = (
             "active"
             if prov == "firewall"
+            else "unavailable"
+            if prov == "gateway"
             else gateway.circuit_registry.get_stats(prov).state.value
         )
         provider_matrix.append(
