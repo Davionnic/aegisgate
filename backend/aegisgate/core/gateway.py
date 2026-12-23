@@ -369,10 +369,6 @@ class GatewayService:
         created = int(time.time())
         collector = SpanCollector()
         turns = [ChatTurn(role=m.role, content=m.content) for m in payload.messages]
-        last_user = next(
-            (t.content for t in reversed(turns) if t.role == "user"),
-            turns[-1].content,
-        )
 
         async with self.session_factory() as session:
             with collector.span("auth_virtual_key") as attrs:

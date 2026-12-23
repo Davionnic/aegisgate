@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from aegisgate.db.models import RequestLog, Tenant, VirtualKey
-from sqlalchemy import select
 
 
 @pytest.mark.asyncio
