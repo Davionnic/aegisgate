@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -88,7 +89,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         # FastAPI's default 422 encoder crashes with ValueError on NaN/Infinity inputs.
-        safe_errors = _sanitize_json_value(exc.errors())
+        # jsonable_encoder also converts ctx values such as the ValueError raised by a
+        # custom validator, which plain JSON encoding cannot serialize.
+        safe_errors = _sanitize_json_value(jsonable_encoder(exc.errors()))
         return JSONResponse(status_code=422, content={"detail": safe_errors})
 
     @app.get("/health", tags=["system"])
