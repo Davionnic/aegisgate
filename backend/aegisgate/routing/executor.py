@@ -310,9 +310,15 @@ class FailoverExecutor:
                 head: ProviderStreamDelta = first_chunk,
                 tail: AsyncIterator[ProviderStreamDelta] = raw_stream,
             ) -> AsyncIterator[ProviderStreamDelta]:
-                yield head
-                async for item in tail:
-                    yield item
+                try:
+                    yield head
+                    async for item in tail:
+                        yield item
+                finally:
+                    aclose = getattr(tail, "aclose", None)
+                    if callable(aclose):
+                        with contextlib.suppress(Exception):
+                            await aclose()
 
             return provider_name, used_model, _chain_stream(), outcomes, spans
 

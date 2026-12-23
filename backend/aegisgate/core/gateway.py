@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from collections.abc import AsyncIterator
@@ -965,17 +966,56 @@ class GatewayService:
             completion_tokens = 0
 
             yield _sse_frame(used_model, role="assistant")
-            async for delta in delta_iter:
-                if delta.delta_text:
-                    raw_parts.append(delta.delta_text)
-                    safe_out = rehydrator.feed(delta.delta_text)
-                    if safe_out:
-                        emitted_parts.append(safe_out)
-                        yield _sse_frame(used_model, content=safe_out)
-                if delta.prompt_tokens > 0:
-                    prompt_tokens = delta.prompt_tokens
-                if delta.completion_tokens > 0:
-                    completion_tokens = delta.completion_tokens
+            try:
+                async for delta in delta_iter:
+                    if delta.delta_text:
+                        raw_parts.append(delta.delta_text)
+                        safe_out = rehydrator.feed(delta.delta_text)
+                        if safe_out:
+                            emitted_parts.append(safe_out)
+                            yield _sse_frame(used_model, content=safe_out)
+                    if delta.prompt_tokens > 0:
+                        prompt_tokens = delta.prompt_tokens
+                    if delta.completion_tokens > 0:
+                        completion_tokens = delta.completion_tokens
+            except ProviderTransientError as exc:
+                self.circuit_registry.record_failure(provider)
+                raw_partial = "".join(raw_parts)
+                emitted_partial = "".join(emitted_parts)
+                if completion_tokens == 0:
+                    completion_tokens = estimate_tokens(raw_partial)
+                cost_usd = calculate_cost_usd(used_model, prompt_tokens, completion_tokens)
+                await self._record_log_and_spend(
+                    trace_id=ctx.trace_id,
+                    tenant_id=ctx.tenant.id,
+                    key_id=ctx.vkey.id,
+                    policy_slug=ctx.policy.slug,
+                    model_requested=req.model,
+                    provider_used=provider.value,
+                    model_used=used_model,
+                    status_code=exc.status_code,
+                    stream=True,
+                    cache_tier=cache_tier,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    cost_usd=cost_usd,
+                    saved_cost_usd=0.0,
+                    ttft_ms=ttft_ms,
+                    total_latency_ms=ctx.collector.elapsed_ms,
+                    failover_count=failover_count,
+                    pii_redactions=ctx.pii_redactions,
+                    guardrail_action=ctx.guardrail_action,
+                    guardrail_reason=exc.message,
+                    prompt_preview=ctx.prompt_preview,
+                    response_preview=emitted_partial,
+                    spans=ctx.collector.spans,
+                )
+                raise
+            finally:
+                aclose = getattr(delta_iter, "aclose", None)
+                if callable(aclose):
+                    with contextlib.suppress(Exception):
+                        await aclose()
 
             tail = rehydrator.flush()
             if tail:
