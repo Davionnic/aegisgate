@@ -82,7 +82,9 @@ def test_sliding_window_rate_limiter_rpm_tpm_and_window_rollover() -> None:
 
 def test_sliding_window_rate_limiter_does_not_leak_rejected_keys() -> None:
     limiter = SlidingWindowRateLimiter(window_seconds=60.0)
-    res = limiter.check_and_consume("never-allowed", rpm_limit=0, tpm_limit=100, estimated_tokens=1, now=10.0)
+    res = limiter.check_and_consume(
+        "never-allowed", rpm_limit=0, tpm_limit=100, estimated_tokens=1, now=10.0
+    )
     assert res.allowed is False
     assert "never-allowed" not in limiter._requests
     assert "never-allowed" not in limiter._tokens

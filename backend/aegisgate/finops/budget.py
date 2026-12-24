@@ -33,7 +33,10 @@ class BudgetEnforcer:
     ) -> BudgetStatus:
         """Evaluate whether a request fits within tenant and virtual-key monthly budgets."""
         inputs = (tenant_budget, tenant_spent, key_budget, key_spent, estimated_cost)
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in inputs):
+        if not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            for v in inputs
+        ):
             return BudgetStatus(
                 allowed=False,
                 remaining_usd=0.0,
