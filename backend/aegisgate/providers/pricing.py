@@ -32,11 +32,14 @@ DEFAULT_MODEL_FOR_PROVIDER: dict[ProviderName, str] = {
 }
 
 _FALLBACK_PRICING: tuple[float, float] = (0.50, 1.50)
+_PRICING_BY_LENGTH: tuple[tuple[str, tuple[float, float]], ...] = tuple(
+    sorted(MODEL_PRICING.items(), key=lambda item: len(item[0]), reverse=True)
+)
 
 
 def estimate_tokens(text: str) -> int:
     """Estimate token count using a fast 4-characters-per-token heuristic."""
-    cleaned = text.strip()
+    cleaned = (text or "").strip()
     if not cleaned:
         return 0
     return max(1, math.ceil(len(cleaned) / 4))
@@ -53,10 +56,10 @@ def estimate_messages_tokens(messages: list[ChatTurn]) -> int:
 
 
 def _lookup_model_pricing(model: str) -> tuple[float, float]:
-    normalized = model.strip().lower()
+    normalized = (model or "").strip().lower()
     if normalized in MODEL_PRICING:
         return MODEL_PRICING[normalized]
-    for known_model, pricing in MODEL_PRICING.items():
+    for known_model, pricing in _PRICING_BY_LENGTH:
         if normalized.startswith(known_model) or known_model in normalized:
             return pricing
     return _FALLBACK_PRICING
