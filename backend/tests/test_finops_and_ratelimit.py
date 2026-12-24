@@ -80,6 +80,14 @@ def test_sliding_window_rate_limiter_rpm_tpm_and_window_rollover() -> None:
     assert r_reset.allowed is True
 
 
+def test_sliding_window_rate_limiter_does_not_leak_rejected_keys() -> None:
+    limiter = SlidingWindowRateLimiter(window_seconds=60.0)
+    res = limiter.check_and_consume("never-allowed", rpm_limit=0, tpm_limit=100, estimated_tokens=1, now=10.0)
+    assert res.allowed is False
+    assert "never-allowed" not in limiter._requests
+    assert "never-allowed" not in limiter._tokens
+
+
 def test_budget_enforcer_warnings_and_cutoffs() -> None:
     ok = BudgetEnforcer.check(
         tenant_budget=100.0,
@@ -122,6 +130,21 @@ def test_budget_enforcer_warnings_and_cutoffs() -> None:
     )
     assert key_over.allowed is False
     assert key_over.reason is not None and "Virtual key" in key_over.reason
+
+
+def test_budget_enforcer_fails_closed_on_non_finite_inputs() -> None:
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        res = BudgetEnforcer.check(
+            tenant_budget=100.0,
+            tenant_spent=0.0,
+            key_budget=50.0,
+            key_spent=0.0,
+            estimated_cost=bad,
+        )
+        assert res.allowed is False
+        assert res.warning_triggered is True
+        assert res.remaining_usd == 0.0
+        assert res.reason is not None and "non-finite" in res.reason
 
 
 def test_webhook_hmac_signing_and_verification() -> None:

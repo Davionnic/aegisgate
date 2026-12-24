@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -31,6 +32,15 @@ class BudgetEnforcer:
         estimated_cost: float = 0.0,
     ) -> BudgetStatus:
         """Evaluate whether a request fits within tenant and virtual-key monthly budgets."""
+        inputs = (tenant_budget, tenant_spent, key_budget, key_spent, estimated_cost)
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in inputs):
+            return BudgetStatus(
+                allowed=False,
+                remaining_usd=0.0,
+                utilization_pct=100.0,
+                warning_triggered=True,
+                reason="Budget check failed closed due to non-finite numeric input",
+            )
         est = max(0.0, estimated_cost)
         tenant_remaining = max(0.0, tenant_budget - tenant_spent)
         key_remaining = max(0.0, key_budget - key_spent)

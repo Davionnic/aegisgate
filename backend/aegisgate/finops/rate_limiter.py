@@ -20,13 +20,22 @@ class SlidingWindowRateLimiter:
 
     def _prune(self, key_id: str, now: float) -> tuple[deque[float], deque[tuple[float, int]]]:
         cutoff = now - self.window_seconds
-        req_window = self._requests.setdefault(key_id, deque())
-        tok_window = self._tokens.setdefault(key_id, deque())
-
-        while req_window and req_window[0] <= cutoff:
-            req_window.popleft()
-        while tok_window and tok_window[0][0] <= cutoff:
-            tok_window.popleft()
+        req_window = self._requests.get(key_id)
+        tok_window = self._tokens.get(key_id)
+        if req_window is None:
+            req_window = deque()
+        else:
+            while req_window and req_window[0] <= cutoff:
+                req_window.popleft()
+            if not req_window:
+                self._requests.pop(key_id, None)
+        if tok_window is None:
+            tok_window = deque()
+        else:
+            while tok_window and tok_window[0][0] <= cutoff:
+                tok_window.popleft()
+            if not tok_window:
+                self._tokens.pop(key_id, None)
 
         return req_window, tok_window
 
@@ -77,6 +86,8 @@ class SlidingWindowRateLimiter:
 
         req_window.append(current)
         tok_window.append((current, requested_tokens))
+        self._requests[key_id] = req_window
+        self._tokens[key_id] = tok_window
 
         return RateLimitResult(
             allowed=True,
