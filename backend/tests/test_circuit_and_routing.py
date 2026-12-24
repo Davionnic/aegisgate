@@ -212,6 +212,17 @@ def test_smart_router_lowest_latency_and_lowest_cost_and_canary() -> None:
     assert canary_order[0] == ProviderName.MOCK
     assert set(canary_order) == {ProviderName.GROQ, ProviderName.ANTHROPIC, ProviderName.MOCK}
 
+    # Non-finite or invalid canary weights fall back safely without crashing
+    fallback_order = router.order_candidates(
+        strategy=RoutingStrategy.WEIGHTED_CANARY,
+        primary=ProviderName.GROQ,
+        fallback_chain=[ProviderName.ANTHROPIC, ProviderName.MOCK],
+        circuit_registry=cb,
+        provider_registry=registry,
+        weights={"groq": float("nan"), "anthropic": float("inf"), "mock": "bad"},  # type: ignore[dict-item]
+    )
+    assert fallback_order == [ProviderName.GROQ, ProviderName.ANTHROPIC, ProviderName.MOCK]
+
 
 @pytest.mark.asyncio
 async def test_failover_executor_complete_recovers_from_chaos_503() -> None:

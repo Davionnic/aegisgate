@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 
 from aegisgate.domain.enums import ProviderName, RoutingStrategy
@@ -68,7 +69,13 @@ class SmartRouter:
 
         if strategy == RoutingStrategy.WEIGHTED_CANARY:
             weight_map = weights or {}
-            candidate_weights = [max(0.0, float(weight_map.get(p.value, 0.0))) for p in healthy]
+            candidate_weights = []
+            for p in healthy:
+                try:
+                    w = float(weight_map.get(p.value, 0.0))
+                except (TypeError, ValueError):
+                    w = 0.0
+                candidate_weights.append(w if math.isfinite(w) and w > 0.0 else 0.0)
             if sum(candidate_weights) <= 0.0:
                 return healthy
             chosen = self._rng.choices(healthy, weights=candidate_weights, k=1)[0]
