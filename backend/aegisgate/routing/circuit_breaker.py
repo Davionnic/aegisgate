@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -41,8 +42,14 @@ class CircuitBreakerRegistry:
         clock: Callable[[], float] | None = None,
     ) -> None:
         self._failure_threshold = max(1, failure_threshold)
-        self._recovery_seconds = max(0.0, float(recovery_seconds))
-        self._ewma_alpha = ewma_alpha
+        recovery_val = float(recovery_seconds)
+        if not math.isfinite(recovery_val) or recovery_val < 0.0:
+            raise ValueError("recovery_seconds must be a finite non-negative number")
+        alpha_val = float(ewma_alpha)
+        if not math.isfinite(alpha_val) or not (0.0 < alpha_val <= 1.0):
+            raise ValueError("ewma_alpha must be a finite number in (0, 1]")
+        self._recovery_seconds = recovery_val
+        self._ewma_alpha = alpha_val
         self._clock: Callable[[], float] = clock if clock is not None else time.monotonic
         self._stats: dict[str, CircuitStats] = {
             provider.value: CircuitStats(provider=provider.value) for provider in ProviderName
@@ -84,7 +91,10 @@ class CircuitBreakerRegistry:
         stats.last_success_at = now
         stats.state = CircuitState.CLOSED
 
-        sample = max(0.0, float(latency_ms))
+        raw_sample = float(latency_ms)
+        if not math.isfinite(raw_sample):
+            return stats
+        sample = max(0.0, raw_sample)
         if stats.ewma_latency_ms <= 0.0:
             stats.ewma_latency_ms = round(sample, 3)
         else:

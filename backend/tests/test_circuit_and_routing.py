@@ -135,6 +135,25 @@ def test_circuit_breaker_manual_trip_reset_and_ewma_latency() -> None:
     assert snap[ProviderName.OPENAI.value].state == CircuitState.CLOSED
 
 
+def test_circuit_breaker_validates_params_and_ignores_non_finite_latency() -> None:
+    with pytest.raises(ValueError, match="recovery_seconds"):
+        CircuitBreakerRegistry(recovery_seconds=float("nan"))
+    with pytest.raises(ValueError, match="recovery_seconds"):
+        CircuitBreakerRegistry(recovery_seconds=-1.0)
+    with pytest.raises(ValueError, match="ewma_alpha"):
+        CircuitBreakerRegistry(ewma_alpha=0.0)
+    with pytest.raises(ValueError, match="ewma_alpha"):
+        CircuitBreakerRegistry(ewma_alpha=1.5)
+    with pytest.raises(ValueError, match="ewma_alpha"):
+        CircuitBreakerRegistry(ewma_alpha=float("inf"))
+
+    cb = CircuitBreakerRegistry()
+    cb.record_success(ProviderName.GROQ, latency_ms=100.0)
+    cb.record_success(ProviderName.GROQ, latency_ms=float("nan"))
+    cb.record_success(ProviderName.GROQ, latency_ms=float("inf"))
+    assert cb.get_stats(ProviderName.GROQ).ewma_latency_ms == pytest.approx(100.0)
+
+
 def test_smart_router_lowest_latency_and_lowest_cost_and_canary() -> None:
     registry = _make_registry()
     cb = CircuitBreakerRegistry()
