@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
 
@@ -12,9 +13,12 @@ class SlidingWindowRateLimiter:
     """In-memory sliding-window rate limiter enforcing per-key RPM and TPM quotas."""
 
     def __init__(self, window_seconds: float = 60.0) -> None:
-        if window_seconds <= 0:
-            raise ValueError("window_seconds must be > 0")
-        self.window_seconds = window_seconds
+        if isinstance(window_seconds, bool):
+            raise ValueError("window_seconds must be a finite number > 0")
+        window_val = float(window_seconds)
+        if not math.isfinite(window_val) or window_val <= 0:
+            raise ValueError("window_seconds must be a finite number > 0")
+        self.window_seconds = window_val
         self._requests: dict[str, deque[float]] = {}
         self._tokens: dict[str, deque[tuple[float, int]]] = {}
 

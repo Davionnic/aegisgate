@@ -90,6 +90,14 @@ def test_sliding_window_rate_limiter_does_not_leak_rejected_keys() -> None:
     assert "never-allowed" not in limiter._tokens
 
 
+def test_sliding_window_rate_limiter_rejects_invalid_window() -> None:
+    import pytest
+
+    for bad in (0, -1.0, float("nan"), float("inf"), float("-inf"), True):
+        with pytest.raises(ValueError, match="window_seconds"):
+            SlidingWindowRateLimiter(window_seconds=bad)
+
+
 def test_budget_enforcer_warnings_and_cutoffs() -> None:
     ok = BudgetEnforcer.check(
         tenant_budget=100.0,
