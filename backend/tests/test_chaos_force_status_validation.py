@@ -29,3 +29,16 @@ async def test_force_status_accepts_error_code_and_null_clears_it(async_client: 
     )
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["chaos_force_status"] is None
+
+
+@pytest.mark.parametrize(
+    "field_name", ["enabled", "weight", "chaos_error_rate", "chaos_latency_ms"]
+)
+async def test_chaos_patch_rejects_null_for_non_nullable_fields(
+    async_client: httpx.AsyncClient, field_name: str
+):
+    resp = await async_client.patch(
+        "/api/v1/providers/mock/chaos", json={field_name: None}
+    )
+    assert resp.status_code == 422, resp.text
+    assert field_name in resp.text

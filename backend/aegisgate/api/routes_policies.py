@@ -146,13 +146,19 @@ async def update_provider_chaos(
         raise HTTPException(status_code=404, detail=f"Provider '{provider}' not found")
 
     data = payload.model_dump(exclude_unset=True)
-    if "enabled" in data and data["enabled"] is not None:
+    for field_name in ("enabled", "weight", "chaos_error_rate", "chaos_latency_ms"):
+        if field_name in data and data[field_name] is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Chaos field '{field_name}' cannot be null",
+            )
+    if "enabled" in data:
         row.enabled = data["enabled"]
-    if "weight" in data and data["weight"] is not None:
+    if "weight" in data:
         row.weight = data["weight"]
-    if "chaos_error_rate" in data and data["chaos_error_rate"] is not None:
+    if "chaos_error_rate" in data:
         row.chaos_error_rate = data["chaos_error_rate"]
-    if "chaos_latency_ms" in data and data["chaos_latency_ms"] is not None:
+    if "chaos_latency_ms" in data:
         row.chaos_latency_ms = data["chaos_latency_ms"]
     if "chaos_force_status" in data:
         row.chaos_force_status = data["chaos_force_status"]
