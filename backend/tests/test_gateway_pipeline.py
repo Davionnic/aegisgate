@@ -227,3 +227,54 @@ async def test_gateway_redacts_pii_from_prompt_preview_and_events(tmp_path: Path
     finally:
         service.event_bus.unsubscribe_queue(queue)
         await engine.dispose()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_gateway_records_concurrent_spend_atomically(tmp_path: Path) -> None:
+    import asyncio
+
+    from sqlalchemy import select
+
+    from aegisgate.db.models import RequestLog, Tenant, VirtualKey
+
+    service, engine = await _build_service(tmp_path)
+    try:
+        from aegisgate.finops import hash_api_key
+
+        async with service.session_factory() as session:
+            vkey = (
+                await session.execute(
+                    select(VirtualKey).where(VirtualKey.key_hash == hash_api_key(DEMO_API_KEY))
+                )
+            ).scalar_one()
+            tenant_id = vkey.tenant_id
+            vkey_id = vkey.id
+            vkey_before = vkey.spent_usd
+            tenant_before = (await session.get(Tenant, tenant_id)).spent_usd  # type: ignore[union-attr]
+
+        async def _call(i: int) -> None:
+            req = ChatCompletionRequest(
+                model="aegis-balanced",
+                messages=[ChatMessageSchema(role="user", content=f"Concurrent spend check #{i}")],
+                aegis_cache_bypass=True,
+            )
+            await service.execute_chat(req, DEMO_API_KEY)
+
+        await asyncio.gather(*[_call(i) for i in range(6)])
+
+        async with service.session_factory() as session:
+            logs = (
+                await session.execute(
+                    select(RequestLog).where(RequestLog.prompt_preview.like("Concurrent spend%"))
+                )
+            ).scalars().all()
+            tenant_after = (await session.get(Tenant, tenant_id)).spent_usd  # type: ignore[union-attr]
+            vkey_after = (await session.get(VirtualKey, vkey_id)).spent_usd  # type: ignore[union-attr]
+
+        expected_delta = round(sum(log.cost_usd for log in logs), 6)
+        assert len(logs) == 6
+        assert expected_delta > 0
+        assert round(tenant_after - tenant_before, 6) == pytest.approx(expected_delta, abs=1e-5)
+        assert round(vkey_after - vkey_before, 6) == pytest.approx(expected_delta, abs=1e-5)
+    finally:
+        await engine.dispose()  # type: ignore[attr-defined]

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aegisgate.cache.exact import CachedPayload
@@ -289,13 +289,17 @@ class GatewayService:
             )
             session.add(log)
 
-            vkey = await session.get(VirtualKey, key_id)
-            if vkey is not None:
-                vkey.spent_usd = round(vkey.spent_usd + cost_usd, 6)
-                vkey.last_used_at = utcnow()
-            tenant = await session.get(Tenant, tenant_id)
-            if tenant is not None:
-                tenant.spent_usd = round(tenant.spent_usd + cost_usd, 6)
+            rounded_cost = round(cost_usd, 6)
+            await session.execute(
+                update(VirtualKey)
+                .where(VirtualKey.id == key_id)
+                .values(spent_usd=VirtualKey.spent_usd + rounded_cost, last_used_at=utcnow())
+            )
+            await session.execute(
+                update(Tenant)
+                .where(Tenant.id == tenant_id)
+                .values(spent_usd=Tenant.spent_usd + rounded_cost)
+            )
 
             await session.commit()
 
