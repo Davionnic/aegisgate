@@ -20,7 +20,7 @@ from aegisgate.providers.registry import ProviderRegistry
 from aegisgate.routing.circuit_breaker import CircuitBreakerRegistry
 from aegisgate.routing.selector import SmartRouter
 
-_AUTO_MODEL_ALIASES = frozenset({"", "auto", "aegis-auto", "default"})
+_AUTO_MODEL_ALIASES = frozenset({"", "auto", "aegis-auto", "aegis-balanced", "default"})
 
 
 class FailoverExecutor:

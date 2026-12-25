@@ -317,3 +317,19 @@ async def test_failover_executor_raises_when_all_providers_fail() -> None:
     registry.reset_all_chaos()
     assert registry.get_chaos(ProviderName.GROQ).force_status is None
     assert registry.get_chaos(ProviderName.OPENAI).force_status is None
+
+
+@pytest.mark.asyncio
+async def test_failover_executor_resolves_aegis_balanced_alias() -> None:
+    registry = _make_registry()
+    cb = CircuitBreakerRegistry()
+    router = SmartRouter()
+    executor = FailoverExecutor(registry, cb, router)
+
+    completion, outcomes, _ = await executor.execute_complete(
+        _make_request(model="aegis-balanced"),
+        [ProviderName.GROQ],
+    )
+    expected_model = registry.default_model_for(ProviderName.GROQ)
+    assert completion.model == expected_model
+    assert outcomes[0].model == expected_model
