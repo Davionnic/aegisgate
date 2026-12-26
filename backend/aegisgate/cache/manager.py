@@ -46,10 +46,13 @@ class TwoTierCacheManager:
         model: str,
         messages: Sequence[ChatTurn] | None = None,
         response_schema: dict[str, Any] | None = None,
+        max_tokens: int | None = None,
     ) -> str:
         parts = [tenant_id, policy_slug, model]
         if response_schema is not None:
             parts.append(f"schema={_canonical_digest(response_schema)}")
+        if max_tokens is not None:
+            parts.append(f"max={max_tokens}")
         if messages:
             target_idx = cls._semantic_target_index(messages)
             context_turns = [
@@ -80,6 +83,7 @@ class TwoTierCacheManager:
         temperature: float = 0.2,
         semantic_threshold: float = 0.88,
         response_schema: dict[str, Any] | None = None,
+        max_tokens: int | None = None,
     ) -> tuple[CacheHitTier, CachedPayload | None, float]:
         """Attempt L1 exact lookup, falling back to L2 semantic lookup."""
         if not enabled or bypass or temperature > 0.5:
@@ -91,6 +95,7 @@ class TwoTierCacheManager:
             model,
             messages,
             response_schema=response_schema,
+            max_tokens=max_tokens,
         )
         exact_hit = self.exact.get(exact_key)
         if exact_hit is not None:
@@ -104,6 +109,7 @@ class TwoTierCacheManager:
                 model,
                 messages=messages,
                 response_schema=response_schema,
+                max_tokens=max_tokens,
             )
             semantic_hit = self.semantic.lookup(
                 namespace,
@@ -129,6 +135,7 @@ class TwoTierCacheManager:
         temperature: float = 0.2,
         ttl_seconds: int | None = None,
         response_schema: dict[str, Any] | None = None,
+        max_tokens: int | None = None,
     ) -> None:
         """Populate both L1 exact and L2 semantic caches when cacheable."""
         if not enabled or bypass or temperature > 0.5:
@@ -156,6 +163,7 @@ class TwoTierCacheManager:
             model,
             messages,
             response_schema=response_schema,
+            max_tokens=max_tokens,
         )
         self.exact.put(exact_key, stored_payload)
 
@@ -167,6 +175,7 @@ class TwoTierCacheManager:
                 model,
                 messages=messages,
                 response_schema=response_schema,
+                max_tokens=max_tokens,
             )
             self.semantic.store(namespace, query_text, stored_payload, ttl_seconds=effective_ttl)
 

@@ -228,3 +228,30 @@ def test_cache_isolates_response_schema_and_conversation_context() -> None:
     tier_sys_b, hit_sys_b, _ = manager.lookup("t1", "prod", "gpt-4o-mini", sys_b)
     assert tier_sys_b == CacheHitTier.MISS
     assert hit_sys_b is None
+
+    # Same prompt with different max_tokens must not cross-hit L1 or L2 caches
+    manager.store(
+        "t1",
+        "prod",
+        "gpt-4o-mini",
+        turns,
+        _make_payload("short"),
+        max_tokens=16,
+    )
+    tier_long, hit_long, _ = manager.lookup(
+        "t1", "prod", "gpt-4o-mini", turns, max_tokens=2048
+    )
+    assert tier_long == CacheHitTier.MISS
+    assert hit_long is None
+    tier_short, hit_short, _ = manager.lookup(
+        "t1", "prod", "gpt-4o-mini", turns, max_tokens=16
+    )
+    assert tier_short == CacheHitTier.L1_EXACT
+    assert hit_short is not None and hit_short.content == "short"
+
+    # Non-schema response_format descriptor (json_object) isolates from plain text
+    tier_json, hit_json, _ = manager.lookup(
+        "t1", "prod", "gpt-4o-mini", turns, response_schema={"type": "json_object"}
+    )
+    assert tier_json == CacheHitTier.MISS
+    assert hit_json is None

@@ -54,14 +54,16 @@ class ExactCache:
         model: str,
         messages: Sequence[ChatTurn],
         response_schema: dict[str, Any] | None = None,
+        max_tokens: int | None = None,
     ) -> str:
-        """Build a deterministic SHA-256 cache key scoped to tenant, policy, model, and schema."""
+        """Build a deterministic SHA-256 key scoped to tenant, policy, model, and limits."""
         canonical = {
             "tenant_id": tenant_id,
             "policy_slug": policy_slug,
             "model": model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "response_schema": response_schema,
+            "max_tokens": max_tokens,
         }
         raw = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hashlib.sha256(raw).hexdigest()

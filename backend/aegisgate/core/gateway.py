@@ -499,6 +499,8 @@ class GatewayService:
             json_schema = payload.response_format.get("json_schema")
             if isinstance(json_schema, dict) and isinstance(json_schema.get("schema"), dict):
                 response_schema = json_schema["schema"]
+            elif isinstance(payload.response_format.get("type"), str):
+                response_schema = {"type": payload.response_format["type"]}
 
         internal_req = InternalChatRequest(
             trace_id=trace_id,
@@ -584,6 +586,7 @@ class GatewayService:
                 temperature=req.temperature,
                 semantic_threshold=ctx.policy.semantic_threshold,
                 response_schema=req.response_schema,
+                max_tokens=req.max_tokens,
             )
             attrs["tier"] = cache_tier.value
             attrs["similarity"] = round(similarity, 4)
@@ -755,6 +758,7 @@ class GatewayService:
                 bypass=req.cache_bypass,
                 temperature=req.temperature,
                 response_schema=req.response_schema,
+                max_tokens=req.max_tokens,
             )
 
         with ctx.collector.span("pii_rehydrate") as attrs:
@@ -852,6 +856,7 @@ class GatewayService:
                 temperature=req.temperature,
                 semantic_threshold=ctx.policy.semantic_threshold,
                 response_schema=req.response_schema,
+                max_tokens=req.max_tokens,
             )
             attrs["tier"] = cache_tier.value
             attrs["similarity"] = round(similarity, 4)
@@ -1105,6 +1110,7 @@ class GatewayService:
                 bypass=req.cache_bypass,
                 temperature=req.temperature,
                 response_schema=req.response_schema,
+                max_tokens=req.max_tokens,
             )
 
             await self._record_log_and_spend(
