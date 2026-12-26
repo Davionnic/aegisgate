@@ -12,6 +12,7 @@ import httpx
 from aegisgate.domain.enums import ProviderName
 from aegisgate.domain.types import (
     InternalChatRequest,
+    ProviderClientError,
     ProviderCompletion,
     ProviderStreamDelta,
     ProviderTransientError,
@@ -82,7 +83,11 @@ class GeminiHTTPProvider(BaseLLMProvider):
             )
         if status >= 400:
             detail = response.text[:300]
-            raise RuntimeError(f"Gemini rejected request (HTTP {status}): {detail}")
+            raise ProviderClientError(
+                status_code=status,
+                provider=self.provider_name.value,
+                message=f"Gemini rejected request (HTTP {status}): {detail}",
+            )
 
     @staticmethod
     def _extract_candidate_text(data: dict[str, Any]) -> tuple[str, str]:
@@ -185,8 +190,13 @@ class GeminiHTTPProvider(BaseLLMProvider):
                     )
                 if response.status_code >= 400:
                     body = (await response.aread()).decode("utf-8", errors="replace")[:300]
-                    raise RuntimeError(
-                        f"Gemini stream rejected (HTTP {response.status_code}): {body}"
+                    raise ProviderClientError(
+                        status_code=response.status_code,
+                        provider=self.provider_name.value,
+                        message=(
+                            f"Gemini stream rejected "
+                            f"(HTTP {response.status_code}): {body}"
+                        ),
                     )
 
                 async for line in response.aiter_lines():

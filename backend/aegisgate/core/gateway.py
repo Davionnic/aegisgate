@@ -39,6 +39,7 @@ from aegisgate.domain.types import (
     ChatTurn,
     GatewayExecutionResult,
     InternalChatRequest,
+    ProviderClientError,
     ProviderTransientError,
     SpanEvent,
 )
@@ -661,6 +662,33 @@ class GatewayService:
                 ctx.candidates,
                 shadow_provider=ctx.shadow_provider,
             )
+        except ProviderClientError as exc:
+            await self._record_log_and_spend(
+                trace_id=ctx.trace_id,
+                tenant_id=ctx.tenant.id,
+                key_id=ctx.vkey.id,
+                policy_slug=ctx.policy.slug,
+                model_requested=req.model,
+                provider_used=exc.provider,
+                model_used=req.model,
+                status_code=exc.status_code,
+                stream=False,
+                cache_tier=cache_tier,
+                prompt_tokens=estimate_messages_tokens(req.messages),
+                completion_tokens=0,
+                cost_usd=0.0,
+                saved_cost_usd=0.0,
+                ttft_ms=ctx.collector.elapsed_ms,
+                total_latency_ms=ctx.collector.elapsed_ms,
+                failover_count=0,
+                pii_redactions=ctx.pii_redactions,
+                guardrail_action=ctx.guardrail_action,
+                guardrail_reason=exc.message,
+                prompt_preview=ctx.prompt_preview,
+                response_preview="",
+                spans=ctx.collector.spans,
+            )
+            raise GatewayError(exc.status_code, "upstream_client_error", exc.message) from exc
         except ProviderTransientError as exc:
             await self._record_log_and_spend(
                 trace_id=ctx.trace_id,
@@ -907,6 +935,33 @@ class GatewayService:
             provider, used_model, delta_iter, outcomes, attempt_spans = (
                 await self.executor.execute_stream(req, ctx.candidates)
             )
+        except ProviderClientError as exc:
+            await self._record_log_and_spend(
+                trace_id=ctx.trace_id,
+                tenant_id=ctx.tenant.id,
+                key_id=ctx.vkey.id,
+                policy_slug=ctx.policy.slug,
+                model_requested=req.model,
+                provider_used=exc.provider,
+                model_used=req.model,
+                status_code=exc.status_code,
+                stream=True,
+                cache_tier=cache_tier,
+                prompt_tokens=estimate_messages_tokens(req.messages),
+                completion_tokens=0,
+                cost_usd=0.0,
+                saved_cost_usd=0.0,
+                ttft_ms=ctx.collector.elapsed_ms,
+                total_latency_ms=ctx.collector.elapsed_ms,
+                failover_count=0,
+                pii_redactions=ctx.pii_redactions,
+                guardrail_action=ctx.guardrail_action,
+                guardrail_reason=exc.message,
+                prompt_preview=ctx.prompt_preview,
+                response_preview="",
+                spans=ctx.collector.spans,
+            )
+            raise GatewayError(exc.status_code, "upstream_client_error", exc.message) from exc
         except ProviderTransientError as exc:
             await self._record_log_and_spend(
                 trace_id=ctx.trace_id,

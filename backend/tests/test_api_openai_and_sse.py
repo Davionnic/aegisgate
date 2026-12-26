@@ -83,3 +83,27 @@ async def test_invalid_api_key_returns_401(async_client: httpx.AsyncClient) -> N
     )
     assert resp.status_code == 401
     assert resp.json()["error"]["code"] == "invalid_api_key"
+
+
+@pytest.mark.asyncio
+async def test_upstream_4xx_returns_structured_json_error(
+    async_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aegisgate.domain.types import ProviderClientError
+    from aegisgate.routing.executor import FailoverExecutor
+
+    async def _raise_400(self, *args, **kwargs):
+        raise ProviderClientError(400, "groq", "Upstream groq rejected request (HTTP 400)")
+
+    monkeypatch.setattr(FailoverExecutor, "execute_complete", _raise_400)
+    resp = await async_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {DEMO_API_KEY}"},
+        json={
+            "model": "aegis-balanced",
+            "messages": [{"role": "user", "content": "Trigger upstream 400 error."}],
+            "aegis_cache_bypass": True,
+        },
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "upstream_client_error"

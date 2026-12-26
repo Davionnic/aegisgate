@@ -18,6 +18,16 @@ class ProviderTransientError(Exception):
         self.message = message
 
 
+class ProviderClientError(Exception):
+    """Non-retryable upstream 4xx client error (400, 401, 403, 404, etc.)."""
+
+    def __init__(self, status_code: int, provider: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.provider = provider
+        self.message = message
+
+
 @dataclass(slots=True)
 class ChatTurn:
     """Single message turn inside a chat completion conversation."""

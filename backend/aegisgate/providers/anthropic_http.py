@@ -12,6 +12,7 @@ import httpx
 from aegisgate.domain.enums import ProviderName
 from aegisgate.domain.types import (
     InternalChatRequest,
+    ProviderClientError,
     ProviderCompletion,
     ProviderStreamDelta,
     ProviderTransientError,
@@ -95,7 +96,11 @@ class AnthropicHTTPProvider(BaseLLMProvider):
             )
         if status >= 400:
             detail = response.text[:300]
-            raise RuntimeError(f"Anthropic rejected request (HTTP {status}): {detail}")
+            raise ProviderClientError(
+                status_code=status,
+                provider=self.provider_name.value,
+                message=f"Anthropic rejected request (HTTP {status}): {detail}",
+            )
 
     async def complete(
         self,
@@ -186,8 +191,13 @@ class AnthropicHTTPProvider(BaseLLMProvider):
                     )
                 if response.status_code >= 400:
                     body = (await response.aread()).decode("utf-8", errors="replace")[:300]
-                    raise RuntimeError(
-                        f"Anthropic stream rejected (HTTP {response.status_code}): {body}"
+                    raise ProviderClientError(
+                        status_code=response.status_code,
+                        provider=self.provider_name.value,
+                        message=(
+                            f"Anthropic stream rejected "
+                            f"(HTTP {response.status_code}): {body}"
+                        ),
                     )
 
                 async for line in response.aiter_lines():
