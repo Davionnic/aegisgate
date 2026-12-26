@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import time
@@ -1077,6 +1078,42 @@ class GatewayService:
                     response_preview=emitted_partial,
                     spans=ctx.collector.spans,
                 )
+                raise
+            except (asyncio.CancelledError, GeneratorExit):
+                raw_partial = "".join(raw_parts)
+                emitted_partial = "".join(emitted_parts)
+                if raw_partial or prompt_tokens > 0:
+                    if completion_tokens == 0:
+                        completion_tokens = estimate_tokens(raw_partial)
+                    cost_usd = calculate_cost_usd(used_model, prompt_tokens, completion_tokens)
+                    with contextlib.suppress(Exception):
+                        await asyncio.shield(
+                            self._record_log_and_spend(
+                                trace_id=ctx.trace_id,
+                                tenant_id=ctx.tenant.id,
+                                key_id=ctx.vkey.id,
+                                policy_slug=ctx.policy.slug,
+                                model_requested=req.model,
+                                provider_used=provider.value,
+                                model_used=used_model,
+                                status_code=499,
+                                stream=True,
+                                cache_tier=cache_tier,
+                                prompt_tokens=prompt_tokens,
+                                completion_tokens=completion_tokens,
+                                cost_usd=cost_usd,
+                                saved_cost_usd=0.0,
+                                ttft_ms=ttft_ms,
+                                total_latency_ms=ctx.collector.elapsed_ms,
+                                failover_count=failover_count,
+                                pii_redactions=ctx.pii_redactions,
+                                guardrail_action=ctx.guardrail_action,
+                                guardrail_reason="Client disconnected mid-stream",
+                                prompt_preview=ctx.prompt_preview,
+                                response_preview=emitted_partial,
+                                spans=ctx.collector.spans,
+                            )
+                        )
                 raise
             finally:
                 aclose = getattr(delta_iter, "aclose", None)

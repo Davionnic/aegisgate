@@ -309,3 +309,39 @@ async def test_gateway_does_not_cache_flagged_outbound_responses(
         assert service.cache.stats()["l1_entries"] == 0
     finally:
         await engine.dispose()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_gateway_logs_and_bills_mid_stream_cancellation(tmp_path: Path) -> None:
+    import asyncio
+
+    from sqlalchemy import select
+
+    from aegisgate.db.models import RequestLog
+
+    service, engine = await _build_service(tmp_path)
+    try:
+        req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[ChatMessageSchema(role="user", content="Cancel me mid-stream.")],
+            stream=True,
+            aegis_cache_bypass=True,
+        )
+        session = await service.prepare_stream(req, DEMO_API_KEY)
+        # Consume role frame + first content delta so generator is inside the try block
+        await anext(session.chunks)
+        await anext(session.chunks)
+        with pytest.raises(asyncio.CancelledError):
+            await session.chunks.athrow(asyncio.CancelledError())  # type: ignore[attr-defined]
+
+        async with service.session_factory() as db:
+            log = (
+                await db.execute(
+                    select(RequestLog).where(RequestLog.trace_id == session.trace_id)
+                )
+            ).scalar_one()
+        assert log.status_code == 499
+        assert log.prompt_tokens > 0
+        assert log.guardrail_reason == "Client disconnected mid-stream"
+    finally:
+        await engine.dispose()  # type: ignore[attr-defined]
