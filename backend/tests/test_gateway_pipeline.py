@@ -278,3 +278,34 @@ async def test_gateway_records_concurrent_spend_atomically(tmp_path: Path) -> No
         assert round(vkey_after - vkey_before, 6) == pytest.approx(expected_delta, abs=1e-5)
     finally:
         await engine.dispose()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_gateway_does_not_cache_flagged_outbound_responses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aegisgate.domain.types import GuardrailFinding
+
+    service, engine = await _build_service(tmp_path)
+    try:
+        finding = GuardrailFinding(category="secret", rule="output_secret", severity=0.95)
+        monkeypatch.setattr(service.firewall, "validate_output", lambda *a, **kw: [finding])
+        req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[ChatMessageSchema(role="user", content="Do not cache leaked secret.")],
+        )
+        res1, _ = await service.execute_chat(req, DEMO_API_KEY)
+        assert res1.cache_tier == CacheHitTier.MISS
+        assert res1.guardrail_reason is not None and "output_secret" in res1.guardrail_reason
+        assert service.cache.stats()["l1_entries"] == 0
+
+        stream_req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[ChatMessageSchema(role="user", content="Do not cache streamed secret.")],
+            stream=True,
+        )
+        session = await service.prepare_stream(stream_req, DEMO_API_KEY)
+        _ = [chunk async for chunk in session.chunks]
+        assert service.cache.stats()["l1_entries"] == 0
+    finally:
+        await engine.dispose()  # type: ignore[attr-defined]

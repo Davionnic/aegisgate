@@ -738,28 +738,35 @@ class GatewayService:
             )
             attrs["findings"] = len(out_findings)
 
-        with ctx.collector.span("cache_store"):
-            self.cache.store(
-                tenant_id=ctx.tenant.id,
-                policy_slug=ctx.policy.slug,
-                model=req.model,
-                messages=req.messages,
-                payload=CachedPayload(
-                    content=completion.content,
-                    provider=completion.provider,
-                    model=completion.model,
-                    prompt_tokens=completion.prompt_tokens,
-                    completion_tokens=completion.completion_tokens,
-                    cost_usd=completion.cost_usd,
-                    created_at_monotonic=time.monotonic(),
-                    ttl_seconds=self.settings.default_cache_ttl_seconds,
-                ),
-                enabled=ctx.policy.cache_enabled,
-                bypass=req.cache_bypass,
-                temperature=req.temperature,
-                response_schema=req.response_schema,
-                max_tokens=req.max_tokens,
-            )
+        effective_reason = ctx.guardrail_reason
+        if out_findings:
+            rules = ", ".join(sorted({f.rule for f in out_findings}))
+            note = f"Outbound guardrail findings ({rules}); response not cached."
+            effective_reason = f"{effective_reason}; {note}" if effective_reason else note
+
+        if not out_findings:
+            with ctx.collector.span("cache_store"):
+                self.cache.store(
+                    tenant_id=ctx.tenant.id,
+                    policy_slug=ctx.policy.slug,
+                    model=req.model,
+                    messages=req.messages,
+                    payload=CachedPayload(
+                        content=completion.content,
+                        provider=completion.provider,
+                        model=completion.model,
+                        prompt_tokens=completion.prompt_tokens,
+                        completion_tokens=completion.completion_tokens,
+                        cost_usd=completion.cost_usd,
+                        created_at_monotonic=time.monotonic(),
+                        ttl_seconds=self.settings.default_cache_ttl_seconds,
+                    ),
+                    enabled=ctx.policy.cache_enabled,
+                    bypass=req.cache_bypass,
+                    temperature=req.temperature,
+                    response_schema=req.response_schema,
+                    max_tokens=req.max_tokens,
+                )
 
         with ctx.collector.span("pii_rehydrate") as attrs:
             final_content = self.firewall.rehydrate_output(
@@ -791,7 +798,7 @@ class GatewayService:
             failover_count=failover_count,
             pii_redactions=ctx.pii_redactions,
             guardrail_action=ctx.guardrail_action,
-            guardrail_reason=ctx.guardrail_reason,
+            guardrail_reason=effective_reason,
             prompt_preview=ctx.prompt_preview,
             response_preview=final_content,
             spans=ctx.collector.spans,
@@ -814,7 +821,7 @@ class GatewayService:
             failover_count=failover_count,
             pii_redactions=ctx.pii_redactions,
             guardrail_action=ctx.guardrail_action,
-            guardrail_reason=ctx.guardrail_reason,
+            guardrail_reason=effective_reason,
             spans=ctx.collector.spans,
         )
         headers = self.build_telemetry_headers(
@@ -1091,27 +1098,41 @@ class GatewayService:
                 completion_tokens = estimate_tokens(raw_full)
             cost_usd = calculate_cost_usd(used_model, prompt_tokens, completion_tokens)
 
-            self.cache.store(
-                tenant_id=ctx.tenant.id,
-                policy_slug=ctx.policy.slug,
-                model=req.model,
-                messages=req.messages,
-                payload=CachedPayload(
-                    content=raw_full,
-                    provider=provider,
-                    model=used_model,
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    cost_usd=cost_usd,
-                    created_at_monotonic=time.monotonic(),
-                    ttl_seconds=self.settings.default_cache_ttl_seconds,
-                ),
-                enabled=ctx.policy.cache_enabled,
-                bypass=req.cache_bypass,
-                temperature=req.temperature,
-                response_schema=req.response_schema,
-                max_tokens=req.max_tokens,
-            )
+            with ctx.collector.span("guardrail_outbound") as attrs:
+                out_findings = self.firewall.validate_output(
+                    raw_full,
+                    response_schema=req.response_schema,
+                )
+                attrs["findings"] = len(out_findings)
+
+            stream_reason = ctx.guardrail_reason
+            if out_findings:
+                rules = ", ".join(sorted({f.rule for f in out_findings}))
+                note = f"Outbound guardrail findings ({rules}); response not cached."
+                stream_reason = f"{stream_reason}; {note}" if stream_reason else note
+
+            if not out_findings:
+                self.cache.store(
+                    tenant_id=ctx.tenant.id,
+                    policy_slug=ctx.policy.slug,
+                    model=req.model,
+                    messages=req.messages,
+                    payload=CachedPayload(
+                        content=raw_full,
+                        provider=provider,
+                        model=used_model,
+                        prompt_tokens=prompt_tokens,
+                        completion_tokens=completion_tokens,
+                        cost_usd=cost_usd,
+                        created_at_monotonic=time.monotonic(),
+                        ttl_seconds=self.settings.default_cache_ttl_seconds,
+                    ),
+                    enabled=ctx.policy.cache_enabled,
+                    bypass=req.cache_bypass,
+                    temperature=req.temperature,
+                    response_schema=req.response_schema,
+                    max_tokens=req.max_tokens,
+                )
 
             await self._record_log_and_spend(
                 trace_id=ctx.trace_id,
@@ -1133,7 +1154,7 @@ class GatewayService:
                 failover_count=failover_count,
                 pii_redactions=ctx.pii_redactions,
                 guardrail_action=ctx.guardrail_action,
-                guardrail_reason=ctx.guardrail_reason,
+                guardrail_reason=stream_reason,
                 prompt_preview=ctx.prompt_preview,
                 response_preview=emitted_full,
                 spans=ctx.collector.spans,
