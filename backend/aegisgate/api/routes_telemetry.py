@@ -213,13 +213,22 @@ async def stream_telemetry_events(
     """Server-Sent Events live telemetry stream for the Command Center ticker."""
 
     async def _event_generator() -> AsyncIterator[str]:
-        for recent in gateway.event_bus.recent_events(limit=8):
-            yield f"data: {json.dumps(recent)}\n\n"
         queue = await gateway.event_bus.subscribe_queue()
         try:
+            seen_trace_ids: set[str] = set()
+            for recent in gateway.event_bus.recent_events(limit=8):
+                trace_id = recent.get("trace_id") if isinstance(recent, dict) else None
+                if isinstance(trace_id, str):
+                    seen_trace_ids.add(trace_id)
+                yield f"data: {json.dumps(recent)}\n\n"
             while True:
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    trace_id = event.get("trace_id") if isinstance(event, dict) else None
+                    if isinstance(trace_id, str):
+                        if trace_id in seen_trace_ids:
+                            continue
+                        seen_trace_ids.add(trace_id)
                     yield f"data: {json.dumps(event)}\n\n"
                 except TimeoutError:
                     yield ": keepalive\n\n"
