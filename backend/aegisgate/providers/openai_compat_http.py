@@ -70,13 +70,19 @@ class OpenAICompatHTTPProvider(BaseLLMProvider):
             "stream": stream,
         }
         if request.response_schema is not None and not stream:
-            payload["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "aegisgate_response",
-                    "schema": request.response_schema,
-                },
-            }
+            if len(request.response_schema) == 1 and request.response_schema.get("type") in {
+                "json_object",
+                "text",
+            }:
+                payload["response_format"] = {"type": request.response_schema["type"]}
+            else:
+                payload["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "aegisgate_response",
+                        "schema": request.response_schema,
+                    },
+                }
         return payload
 
     def _raise_for_status(self, response: httpx.Response) -> None:

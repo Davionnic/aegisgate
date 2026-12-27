@@ -107,3 +107,38 @@ async def test_upstream_4xx_returns_structured_json_error(
     )
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "upstream_client_error"
+
+
+def test_openai_compat_build_payload_response_format_modes() -> None:
+    from aegisgate.domain.enums import ProviderName
+    from aegisgate.domain.types import ChatTurn, InternalChatRequest
+    from aegisgate.providers.openai_compat_http import OpenAICompatHTTPProvider
+
+    provider = OpenAICompatHTTPProvider(
+        provider_name=ProviderName.OPENAI,
+        api_key="sk-test",
+        base_url="https://api.openai.com/v1",
+        default_model="gpt-4o-mini",
+    )
+    common = {
+        "trace_id": "tr_1",
+        "tenant_id": "ten_1",
+        "key_id": "key_1",
+        "policy_slug": "default",
+        "messages": [ChatTurn(role="user", content="hi")],
+        "model": "gpt-4o-mini",
+    }
+    req_obj = InternalChatRequest(**common, response_schema={"type": "json_object"})
+    assert provider._build_payload(req_obj, "gpt-4o-mini", stream=False)["response_format"] == {
+        "type": "json_object"
+    }
+    req_text = InternalChatRequest(**common, response_schema={"type": "text"})
+    assert provider._build_payload(req_text, "gpt-4o-mini", stream=False)["response_format"] == {
+        "type": "text"
+    }
+    schema = {"type": "object", "properties": {"a": {"type": "string"}}}
+    req_schema = InternalChatRequest(**common, response_schema=schema)
+    assert provider._build_payload(req_schema, "gpt-4o-mini", stream=False)["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "aegisgate_response", "schema": schema},
+    }
