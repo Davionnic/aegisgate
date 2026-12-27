@@ -123,6 +123,11 @@ def test_output_guardrail_secret_leak_and_json_schema() -> None:
     leaked = guard.validate("Here is the key: ghp_1234567890abcdefghij123456")
     assert any(f.rule == "leaked_api_key" for f in leaked)
 
+    assert guard.validate("plain text reply", response_schema={"type": "text"}) == []
+    assert guard.validate('{"ok": true}', response_schema={"type": "json_object"}) == []
+    bad_obj = guard.validate("[1, 2, 3]", response_schema={"type": "json_object"})
+    assert any(f.rule == "schema_violation" for f in bad_obj)
+
 
 def test_guardrail_firewall_pipeline_end_to_end() -> None:
     firewall = GuardrailFirewall()

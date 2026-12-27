@@ -65,6 +65,15 @@ class OutputGuardrail:
                 )
 
         if response_schema is not None:
+            effective_schema = response_schema
+            if len(response_schema) == 1 and response_schema.get("type") == "text":
+                effective_schema = None
+            elif len(response_schema) == 1 and response_schema.get("type") == "json_object":
+                effective_schema = {"type": "object"}
+        else:
+            effective_schema = None
+
+        if effective_schema is not None:
             try:
                 parsed = self._parse_json_output(text)
             except json.JSONDecodeError as exc:
@@ -78,7 +87,7 @@ class OutputGuardrail:
                 )
             else:
                 try:
-                    jsonschema.validate(instance=parsed, schema=response_schema)
+                    jsonschema.validate(instance=parsed, schema=effective_schema)
                 except jsonschema.SchemaError as exc:
                     findings.append(
                         GuardrailFinding(
