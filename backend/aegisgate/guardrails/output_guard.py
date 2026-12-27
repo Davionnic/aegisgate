@@ -65,7 +65,7 @@ class OutputGuardrail:
                 )
 
         if response_schema is not None:
-            effective_schema = response_schema
+            effective_schema: dict[str, Any] | None = response_schema
             if len(response_schema) == 1 and response_schema.get("type") == "text":
                 effective_schema = None
             elif len(response_schema) == 1 and response_schema.get("type") == "json_object":
