@@ -128,6 +128,13 @@ def test_output_guardrail_secret_leak_and_json_schema() -> None:
     bad_obj = guard.validate("[1, 2, 3]", response_schema={"type": "json_object"})
     assert any(f.rule == "schema_violation" for f in bad_obj)
 
+    for bad_const in (
+        '{"answer": "ok", "confidence": NaN}',
+        '{"answer": "ok", "confidence": Infinity}',
+    ):
+        findings = guard.validate(bad_const, response_schema=schema)
+        assert any(f.rule == "invalid_json" for f in findings)
+
 
 def test_guardrail_firewall_pipeline_end_to_end() -> None:
     firewall = GuardrailFirewall()

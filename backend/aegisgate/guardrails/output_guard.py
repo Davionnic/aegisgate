@@ -28,6 +28,10 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str], float], ...] = (
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 
+def _reject_json_constant(token: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {token}")
+
+
 class OutputGuardrail:
     """Validates LLM output for accidental secret leakage and optional JSON Schema conformance."""
 
@@ -35,11 +39,11 @@ class OutputGuardrail:
     def _parse_json_output(text: str) -> Any:
         stripped = text.strip()
         try:
-            return json.loads(stripped)
+            return json.loads(stripped, parse_constant=_reject_json_constant)
         except json.JSONDecodeError:
             fence = _JSON_FENCE_RE.search(stripped)
             if fence is not None:
-                return json.loads(fence.group(1))
+                return json.loads(fence.group(1), parse_constant=_reject_json_constant)
             raise
 
     def validate(
@@ -76,7 +80,7 @@ class OutputGuardrail:
         if effective_schema is not None:
             try:
                 parsed = self._parse_json_output(text)
-            except json.JSONDecodeError as exc:
+            except (json.JSONDecodeError, ValueError) as exc:
                 findings.append(
                     GuardrailFinding(
                         category="output_schema",
