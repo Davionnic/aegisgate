@@ -922,38 +922,49 @@ class GatewayService:
             )
 
             async def _cached_stream() -> AsyncIterator[str]:
-                yield _sse_frame(cached.model, role="assistant")
-                words = final_text.split(" ")
-                for i, word in enumerate(words):
-                    token = word if i == 0 else f" {word}"
-                    yield _sse_frame(cached.model, content=token)
-                yield _sse_frame(cached.model, finish_reason="stop")
-                yield "data: [DONE]\n\n"
-                await self._record_log_and_spend(
-                    trace_id=ctx.trace_id,
-                    tenant_id=ctx.tenant.id,
-                    key_id=ctx.vkey.id,
-                    policy_slug=ctx.policy.slug,
-                    model_requested=req.model,
-                    provider_used=cached.provider,
-                    model_used=cached.model,
-                    status_code=200,
-                    stream=True,
-                    cache_tier=cache_tier,
-                    prompt_tokens=cached.prompt_tokens,
-                    completion_tokens=cached.completion_tokens,
-                    cost_usd=0.0,
-                    saved_cost_usd=cached.cost_usd,
-                    ttft_ms=ttft_ms,
-                    total_latency_ms=ctx.collector.elapsed_ms,
-                    failover_count=0,
-                    pii_redactions=ctx.pii_redactions,
-                    guardrail_action=ctx.guardrail_action,
-                    guardrail_reason=ctx.guardrail_reason,
-                    prompt_preview=ctx.prompt_preview,
-                    response_preview=final_text,
-                    spans=ctx.collector.spans,
-                )
+                completed = False
+                try:
+                    yield _sse_frame(cached.model, role="assistant")
+                    words = final_text.split(" ")
+                    for i, word in enumerate(words):
+                        token = word if i == 0 else f" {word}"
+                        yield _sse_frame(cached.model, content=token)
+                    yield _sse_frame(cached.model, finish_reason="stop")
+                    yield "data: [DONE]\n\n"
+                    completed = True
+                finally:
+                    with contextlib.suppress(Exception):
+                        await asyncio.shield(
+                            self._record_log_and_spend(
+                                trace_id=ctx.trace_id,
+                                tenant_id=ctx.tenant.id,
+                                key_id=ctx.vkey.id,
+                                policy_slug=ctx.policy.slug,
+                                model_requested=req.model,
+                                provider_used=cached.provider,
+                                model_used=cached.model,
+                                status_code=200 if completed else 499,
+                                stream=True,
+                                cache_tier=cache_tier,
+                                prompt_tokens=cached.prompt_tokens,
+                                completion_tokens=cached.completion_tokens,
+                                cost_usd=0.0,
+                                saved_cost_usd=cached.cost_usd,
+                                ttft_ms=ttft_ms,
+                                total_latency_ms=ctx.collector.elapsed_ms,
+                                failover_count=0,
+                                pii_redactions=ctx.pii_redactions,
+                                guardrail_action=ctx.guardrail_action,
+                                guardrail_reason=(
+                                    ctx.guardrail_reason
+                                    if completed
+                                    else "Client disconnected mid-stream"
+                                ),
+                                prompt_preview=ctx.prompt_preview,
+                                response_preview=final_text,
+                                spans=ctx.collector.spans,
+                            )
+                        )
 
             return StreamSession(trace_id=ctx.trace_id, headers=headers, chunks=_cached_stream())
 
