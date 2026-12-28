@@ -111,7 +111,8 @@ async def test_cached_stream_records_499_and_saved_cost_on_early_disconnect(tmp_
             messages=[ChatMessageSchema(role="user", content="Cached disconnect test prompt.")],
             stream=False,
         )
-        await service.execute_chat(req, DEMO_API_KEY)
+        first, _ = await service.execute_chat(req, DEMO_API_KEY)
+        assert first.cost_usd > 0.0
 
         stream_req = ChatCompletionRequest(
             model="aegis-balanced",
@@ -132,5 +133,8 @@ async def test_cached_stream_records_499_and_saved_cost_on_early_disconnect(tmp_
         assert row is not None
         assert row.status_code == 499
         assert row.cache_tier == "l1_exact"
+        assert row.cost_usd == 0.0
+        # Request logs store costs rounded to 6 decimal places.
+        assert row.saved_cost_usd == pytest.approx(round(first.cost_usd, 6))
     finally:
         await engine.dispose()
