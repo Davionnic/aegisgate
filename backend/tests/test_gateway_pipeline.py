@@ -69,6 +69,23 @@ async def test_gateway_l1_and_l2_semantic_cache_hits(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_gateway_rejects_malformed_json_schema_response_format(tmp_path: Path) -> None:
+    service, engine = await _build_service(tmp_path)
+    try:
+        req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[ChatMessageSchema(role="user", content="Return JSON.")],
+            response_format={"type": "json_schema", "json_schema": {"name": "missing_schema"}},
+        )
+        with pytest.raises(GatewayError) as exc_info:
+            await service.execute_chat(req, DEMO_API_KEY)
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.code == "invalid_response_format"
+    finally:
+        await engine.dispose()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
 async def test_gateway_pii_vault_rehydration_and_injection_block(tmp_path: Path) -> None:
     service, engine = await _build_service(tmp_path)
     try:

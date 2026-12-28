@@ -497,11 +497,25 @@ class GatewayService:
 
         response_schema: dict[str, Any] | None = None
         if isinstance(payload.response_format, dict):
+            rf_type = payload.response_format.get("type")
             json_schema = payload.response_format.get("json_schema")
-            if isinstance(json_schema, dict) and isinstance(json_schema.get("schema"), dict):
+            if rf_type == "json_schema":
+                if not isinstance(json_schema, dict) or not isinstance(
+                    json_schema.get("schema"), dict
+                ):
+                    raise GatewayError(
+                        status_code=400,
+                        code="invalid_response_format",
+                        message=(
+                            "response_format with type 'json_schema' requires "
+                            "a 'json_schema.schema' object."
+                        ),
+                    )
                 response_schema = json_schema["schema"]
-            elif isinstance(payload.response_format.get("type"), str):
-                response_schema = {"type": payload.response_format["type"]}
+            elif isinstance(json_schema, dict) and isinstance(json_schema.get("schema"), dict):
+                response_schema = json_schema["schema"]
+            elif isinstance(rf_type, str):
+                response_schema = {"type": rf_type}
 
         internal_req = InternalChatRequest(
             trace_id=trace_id,
