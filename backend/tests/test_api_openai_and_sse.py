@@ -142,3 +142,41 @@ def test_openai_compat_build_payload_response_format_modes() -> None:
         "type": "json_schema",
         "json_schema": {"name": "aegisgate_response", "schema": schema},
     }
+
+
+@pytest.mark.asyncio
+async def test_gemini_http_provider_uses_header_and_does_not_leak_key_in_errors() -> None:
+    from aegisgate.domain.types import ChatTurn, InternalChatRequest, ProviderTransientError
+    from aegisgate.providers.gemini_http import GeminiHTTPProvider
+
+    secret = "gemini-secret-key-999"
+    seen_requests: list[httpx.Request] = []
+
+    def _fail_transport(request: httpx.Request) -> httpx.Response:
+        seen_requests.append(request)
+        raise httpx.ConnectError(f"failed connecting to {request.url}", request=request)
+
+    provider = GeminiHTTPProvider(api_key=secret, default_model="gemini-2.0-flash")
+    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(_fail_transport))
+    req = InternalChatRequest(
+        trace_id="tr_gem",
+        tenant_id="t1",
+        key_id="k1",
+        policy_slug="default",
+        model="gemini-2.0-flash",
+        messages=[ChatTurn(role="user", content="hi")],
+    )
+    try:
+        with pytest.raises(ProviderTransientError) as exc1:
+            await provider.complete(req)
+        assert secret not in exc1.value.message
+        with pytest.raises(ProviderTransientError) as exc2:
+            async for _ in provider.stream(req):
+                pass
+        assert secret not in exc2.value.message
+        assert len(seen_requests) == 2
+        for seen in seen_requests:
+            assert seen.headers.get("x-goog-api-key") == secret
+            assert secret not in str(seen.url)
+    finally:
+        await provider.aclose()

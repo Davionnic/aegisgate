@@ -117,9 +117,11 @@ class GeminiHTTPProvider(BaseLLMProvider):
         try:
             response = await self._client.post(
                 url,
-                params={"key": self._api_key},
                 json=payload,
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": self._api_key,
+                },
             )
         except httpx.TimeoutException as exc:
             raise ProviderTransientError(
@@ -177,9 +179,12 @@ class GeminiHTTPProvider(BaseLLMProvider):
             async with self._client.stream(
                 "POST",
                 url,
-                params={"alt": "sse", "key": self._api_key},
+                params={"alt": "sse"},
                 json=payload,
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": self._api_key,
+                },
             ) as response:
                 if response.status_code == 429 or response.status_code >= 500:
                     await response.aread()
