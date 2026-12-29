@@ -82,6 +82,17 @@ async def test_gateway_rejects_malformed_json_schema_response_format(tmp_path: P
         assert exc_info.value.status_code == 400
         assert exc_info.value.code == "invalid_response_format"
 
+        for bad_rf in ({"type": "xml"}, {}, {"type": 123}):
+            bad_req = ChatCompletionRequest(
+                model="aegis-balanced",
+                messages=[ChatMessageSchema(role="user", content="Return JSON.")],
+                response_format=bad_rf,
+            )
+            with pytest.raises(GatewayError) as bad_exc:
+                await service.execute_chat(bad_req, DEMO_API_KEY)
+            assert bad_exc.value.status_code == 400
+            assert bad_exc.value.code == "invalid_response_format"
+
         text_req = ChatCompletionRequest(
             model="aegis-balanced",
             messages=[ChatMessageSchema(role="user", content="Hello gateway!")],

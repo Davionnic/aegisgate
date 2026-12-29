@@ -512,10 +512,20 @@ class GatewayService:
                         ),
                     )
                 response_schema = json_schema["schema"]
-            elif isinstance(json_schema, dict) and isinstance(json_schema.get("schema"), dict):
-                response_schema = json_schema["schema"]
-            elif isinstance(rf_type, str):
+            elif rf_type in {"text", "json_object"}:
                 response_schema = {"type": rf_type}
+            elif rf_type is None and isinstance(json_schema, dict) and isinstance(
+                json_schema.get("schema"), dict
+            ):
+                response_schema = json_schema["schema"]
+            else:
+                raise GatewayError(
+                    status_code=400,
+                    code="invalid_response_format",
+                    message=(
+                        "response_format.type must be 'text', 'json_object', or 'json_schema'."
+                    ),
+                )
 
         internal_req = InternalChatRequest(
             trace_id=trace_id,
