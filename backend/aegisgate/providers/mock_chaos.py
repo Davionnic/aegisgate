@@ -136,7 +136,9 @@ class MockChaosProvider(BaseLLMProvider):
         prompt = self._extract_last_user_prompt(request)
         placeholders = self._extract_placeholders(request)
 
-        if request.response_schema is not None:
+        if request.response_schema is not None and not (
+            len(request.response_schema) == 1 and request.response_schema.get("type") == "text"
+        ):
             return self._build_schema_response(request.response_schema, prompt, placeholders)
 
         lowered = prompt.lower()

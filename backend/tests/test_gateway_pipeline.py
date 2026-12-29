@@ -81,6 +81,22 @@ async def test_gateway_rejects_malformed_json_schema_response_format(tmp_path: P
             await service.execute_chat(req, DEMO_API_KEY)
         assert exc_info.value.status_code == 400
         assert exc_info.value.code == "invalid_response_format"
+
+        text_req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[ChatMessageSchema(role="user", content="Hello gateway!")],
+            response_format={"type": "text"},
+        )
+        text_res, _ = await service.execute_chat(text_req, DEMO_API_KEY)
+        assert not text_res.content.lstrip().startswith("{")
+
+        json_req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[ChatMessageSchema(role="user", content="Hello gateway!")],
+            response_format={"type": "json_object"},
+        )
+        json_res, _ = await service.execute_chat(json_req, DEMO_API_KEY)
+        assert json_res.content.lstrip().startswith("{")
     finally:
         await engine.dispose()  # type: ignore[attr-defined]
 
