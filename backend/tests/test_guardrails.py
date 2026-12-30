@@ -135,6 +135,9 @@ def test_output_guardrail_secret_leak_and_json_schema() -> None:
         findings = guard.validate(bad_const, response_schema=schema)
         assert any(f.rule == "invalid_json" for f in findings)
 
+    unresolvable = guard.validate('{"answer": "42"}', response_schema={"$ref": "#/$defs/Missing"})
+    assert any(f.category == "output_schema" and f.rule == "invalid_schema" for f in unresolvable)
+
 
 def test_guardrail_firewall_pipeline_end_to_end() -> None:
     firewall = GuardrailFirewall()
