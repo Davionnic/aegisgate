@@ -389,3 +389,35 @@ async def test_gateway_logs_and_bills_mid_stream_cancellation(tmp_path: Path) ->
         assert log.guardrail_reason == "Client disconnected mid-stream"
     finally:
         await engine.dispose()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_gateway_logs_499_on_disconnect_after_role_frame(tmp_path: Path) -> None:
+    from sqlalchemy import select
+
+    from aegisgate.db.models import RequestLog
+
+    service, engine = await _build_service(tmp_path)
+    try:
+        req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[ChatMessageSchema(role="user", content="Disconnect after role frame.")],
+            stream=True,
+            aegis_cache_bypass=True,
+        )
+        session = await service.prepare_stream(req, DEMO_API_KEY)
+        first = await anext(session.chunks)
+        assert '"role": "assistant"' in first
+        await session.chunks.aclose()  # type: ignore[attr-defined]
+
+        async with service.session_factory() as db:
+            log = (
+                await db.execute(
+                    select(RequestLog).where(RequestLog.trace_id == session.trace_id)
+                )
+            ).scalar_one_or_none()
+        assert log is not None
+        assert log.status_code == 499
+        assert log.prompt_tokens > 0
+    finally:
+        await engine.dispose()  # type: ignore[attr-defined]

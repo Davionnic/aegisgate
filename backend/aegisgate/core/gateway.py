@@ -1068,8 +1068,8 @@ class GatewayService:
             prompt_tokens = estimate_messages_tokens(req.messages)
             completion_tokens = 0
 
-            yield _sse_frame(used_model, role="assistant")
             try:
+                yield _sse_frame(used_model, role="assistant")
                 async for delta in delta_iter:
                     if delta.delta_text:
                         raw_parts.append(delta.delta_text)
