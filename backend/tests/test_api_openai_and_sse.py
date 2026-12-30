@@ -180,3 +180,45 @@ async def test_gemini_http_provider_uses_header_and_does_not_leak_key_in_errors(
             assert secret not in str(seen.url)
     finally:
         await provider.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("factory", ["openai", "anthropic", "gemini"])
+async def test_http_providers_wrap_malformed_200_as_transient_error(factory: str) -> None:
+    from typing import Any
+
+    import httpx
+
+    from aegisgate.domain.enums import ProviderName
+    from aegisgate.domain.types import ChatTurn, InternalChatRequest, ProviderTransientError
+    from aegisgate.providers.anthropic_http import AnthropicHTTPProvider
+    from aegisgate.providers.gemini_http import GeminiHTTPProvider
+    from aegisgate.providers.openai_compat_http import OpenAICompatHTTPProvider
+
+    def _html_200(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>bad gateway</html>", request=request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(_html_200))
+    if factory == "openai":
+        provider: Any = OpenAICompatHTTPProvider(
+            ProviderName.OPENAI, "https://example.invalid/v1", "gpt-4o-mini", "k", client=client
+        )
+    elif factory == "anthropic":
+        provider = AnthropicHTTPProvider(api_key="k", client=client)
+    else:
+        provider = GeminiHTTPProvider(api_key="k", client=client)
+
+    req = InternalChatRequest(
+        trace_id="tr_bad200",
+        tenant_id="t1",
+        key_id="k1",
+        policy_slug="default",
+        model="auto",
+        messages=[ChatTurn(role="user", content="hi")],
+    )
+    try:
+        with pytest.raises(ProviderTransientError) as exc_info:
+            await provider.complete(req)
+        assert exc_info.value.status_code == 502
+    finally:
+        await client.aclose()

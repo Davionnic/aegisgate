@@ -137,17 +137,25 @@ class GeminiHTTPProvider(BaseLLMProvider):
             ) from exc
 
         self._raise_for_status(response)
-        data: dict[str, Any] = response.json()
+        try:
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError("expected JSON object")
+            content, finish_reason = self._extract_candidate_text(data)
+            usage = data.get("usageMetadata") or {}
+            prompt_tokens = int(
+                usage.get("promptTokenCount") or estimate_messages_tokens(request.messages)
+            )
+            completion_tokens = int(
+                usage.get("candidatesTokenCount") or estimate_tokens(content)
+            )
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ProviderTransientError(
+                status_code=502,
+                provider=self.provider_name.value,
+                message=f"Upstream {self.provider_name.value} returned malformed response: {exc}",
+            ) from exc
         total_latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
-
-        content, finish_reason = self._extract_candidate_text(data)
-        usage = data.get("usageMetadata") or {}
-        prompt_tokens = int(
-            usage.get("promptTokenCount") or estimate_messages_tokens(request.messages)
-        )
-        completion_tokens = int(
-            usage.get("candidatesTokenCount") or estimate_tokens(content)
-        )
         cost_usd = calculate_cost_usd(resolved_model, prompt_tokens, completion_tokens)
 
         return ProviderCompletion(

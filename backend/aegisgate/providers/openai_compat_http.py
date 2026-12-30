@@ -130,21 +130,29 @@ class OpenAICompatHTTPProvider(BaseLLMProvider):
             ) from exc
 
         self._raise_for_status(response)
-        data: dict[str, Any] = response.json()
+        try:
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError("expected JSON object")
+            choices = data.get("choices") or []
+            first_choice = choices[0] if choices else {}
+            message = first_choice.get("message") or {}
+            content = str(message.get("content") or "")
+            finish_reason = str(first_choice.get("finish_reason") or "stop")
+            used_model = str(data.get("model") or resolved_model)
+
+            usage = data.get("usage") or {}
+            prompt_tokens = int(
+                usage.get("prompt_tokens") or estimate_messages_tokens(request.messages)
+            )
+            completion_tokens = int(usage.get("completion_tokens") or estimate_tokens(content))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ProviderTransientError(
+                status_code=502,
+                provider=self.provider_name.value,
+                message=f"Upstream {self.provider_name.value} returned malformed response: {exc}",
+            ) from exc
         total_latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
-
-        choices = data.get("choices") or []
-        first_choice = choices[0] if choices else {}
-        message = first_choice.get("message") or {}
-        content = str(message.get("content") or "")
-        finish_reason = str(first_choice.get("finish_reason") or "stop")
-        used_model = str(data.get("model") or resolved_model)
-
-        usage = data.get("usage") or {}
-        prompt_tokens = int(
-            usage.get("prompt_tokens") or estimate_messages_tokens(request.messages)
-        )
-        completion_tokens = int(usage.get("completion_tokens") or estimate_tokens(content))
         cost_usd = calculate_cost_usd(used_model, prompt_tokens, completion_tokens)
 
         return ProviderCompletion(

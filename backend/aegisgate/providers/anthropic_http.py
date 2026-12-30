@@ -128,25 +128,33 @@ class AnthropicHTTPProvider(BaseLLMProvider):
             ) from exc
 
         self._raise_for_status(response)
-        data: dict[str, Any] = response.json()
+        try:
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError("expected JSON object")
+            content_blocks = data.get("content") or []
+            text_parts = [
+                str(block.get("text", ""))
+                for block in content_blocks
+                if isinstance(block, dict) and block.get("type") == "text"
+            ]
+            content = "".join(text_parts)
+            used_model = str(data.get("model") or resolved_model)
+            stop_reason = str(data.get("stop_reason") or "stop")
+            finish_reason = "stop" if stop_reason == "end_turn" else stop_reason
+
+            usage = data.get("usage") or {}
+            prompt_tokens = int(
+                usage.get("input_tokens") or estimate_messages_tokens(request.messages)
+            )
+            completion_tokens = int(usage.get("output_tokens") or estimate_tokens(content))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ProviderTransientError(
+                status_code=502,
+                provider=self.provider_name.value,
+                message=f"Upstream {self.provider_name.value} returned malformed response: {exc}",
+            ) from exc
         total_latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
-
-        content_blocks = data.get("content") or []
-        text_parts = [
-            str(block.get("text", ""))
-            for block in content_blocks
-            if isinstance(block, dict) and block.get("type") == "text"
-        ]
-        content = "".join(text_parts)
-        used_model = str(data.get("model") or resolved_model)
-        stop_reason = str(data.get("stop_reason") or "stop")
-        finish_reason = "stop" if stop_reason == "end_turn" else stop_reason
-
-        usage = data.get("usage") or {}
-        prompt_tokens = int(
-            usage.get("input_tokens") or estimate_messages_tokens(request.messages)
-        )
-        completion_tokens = int(usage.get("output_tokens") or estimate_tokens(content))
         cost_usd = calculate_cost_usd(used_model, prompt_tokens, completion_tokens)
 
         return ProviderCompletion(
