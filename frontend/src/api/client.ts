@@ -23,11 +23,22 @@ import type {
   VirtualKeyRead,
 } from "../types/gateway";
 
+let adminToken = "";
+
+export function setControlPlaneToken(token: string): void {
+  adminToken = token.trim();
+}
+
+export function checkControlPlaneSession(): Promise<{ authenticated: boolean; auth_required: boolean }> {
+  return apiRequest("/api/v1/control-plane/session");
+}
+
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(adminToken ? { Authorization: `Bearer ${adminToken}` } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -195,6 +206,59 @@ export function subscribeLiveEvents(
   onStateChange: (state: StreamConnectionState) => void,
 ): () => void {
   onStateChange("connecting");
+  // Native EventSource cannot send an Authorization header. Keep its automatic
+  // reconnect in open demo mode; use authenticated fetch for protected mode.
+  if (adminToken) {
+    const token = adminToken;
+    const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const connect = async () => {
+      try {
+        onStateChange("connecting");
+        const response = await fetch("/api/v1/events/stream", {
+          headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) {
+          onStateChange("offline");
+          return;
+        }
+        if (!response.ok || !response.body) throw new Error("Telemetry stream unavailable");
+        onStateChange("live");
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        try {
+          while (!controller.signal.aborted) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() ?? "";
+            for (const line of lines) {
+              if (!line.startsWith("data:")) continue;
+              try {
+                const event = JSON.parse(line.slice(5)) as LiveTelemetryEvent;
+                if (event?.trace_id && !controller.signal.aborted) onEvent(event);
+              } catch { /* Ignore malformed frames. */ }
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      } catch { /* Reconnect interrupted network streams. */ }
+      if (!controller.signal.aborted) {
+        onStateChange("offline");
+        retry = setTimeout(() => void connect(), 3000);
+      }
+    };
+    void connect();
+    return () => {
+      controller.abort();
+      clearTimeout(retry);
+    };
+  }
   const source = new EventSource("/api/v1/events/stream");
 
   source.onopen = () => {

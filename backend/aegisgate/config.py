@@ -27,6 +27,7 @@ class Settings(BaseSettings):
         default="ag_admin_dev_secret",
         alias="AEGISGATE_ADMIN_API_KEY",
     )
+    require_admin_auth: bool = Field(default=False, alias="AEGISGATE_REQUIRE_ADMIN_AUTH")
     auto_seed: bool = Field(default=True, alias="AEGISGATE_AUTO_SEED")
 
     # Optional external LLM provider credentials

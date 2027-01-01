@@ -143,9 +143,31 @@ spend, rate limit and active/revoked status. It does not reset accounting.
 A revoked key remains revoked after rotation. The fixed showcase playground
 key is excluded to keep the local demo functional; mint a separate key instead.
 
-The demo control plane is intended for a trusted local environment. Protect
-management routes with administrator access before exposing them to a network;
-virtual-key rotation is a privileged operation.
+## Protect the control plane
+
+The default local demo needs no administrator token. Before exposing a real
+deployment, enable the optional separate administrator bearer authentication:
+
+```bash
+# Generate a fresh token using a trusted terminal; store it securely.
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+# Set these in .env or a deployment secret manager (do not commit secrets):
+# AEGISGATE_REQUIRE_ADMIN_AUTH=true
+# AEGISGATE_ADMIN_API_KEY=<generated token>
+```
+
+Restart the backend after changing settings. All `/api/v1/` management APIs,
+including logs, live SSE telemetry, key minting/rotation, and policy mutations,
+then require `Authorization: Bearer <admin token>`. The dashboard prompts for
+the token at runtime and keeps it only in memory until sign-out or reload.
+Admin credentials do not replace virtual keys on `/v1/chat/completions`.
+Health and the public model catalogue remain accessible.
+
+Use HTTPS and restrict backend/dashboard network access; a single admin token
+is not per-user RBAC. The optional demo seed uses a publicly documented virtual
+key: for a real deployment set `AEGISGATE_AUTO_SEED=false`, provision policies
+and keys via protected management endpoints, and use a fresh database or revoke
+existing demo keys. Do not expose the default demo to untrusted clients.
 
 ---
 

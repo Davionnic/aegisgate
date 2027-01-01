@@ -7,13 +7,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from aegisgate import __version__
+from aegisgate.api.deps import require_admin
 from aegisgate.api.routes_guardrails import router as guardrails_router
 from aegisgate.api.routes_policies import router as policies_router
 from aegisgate.api.routes_telemetry import router as telemetry_router
@@ -22,12 +23,22 @@ from aegisgate.api.v1_openai import router as openai_router
 from aegisgate.config import Settings, get_settings
 from aegisgate.core.gateway import GatewayService
 from aegisgate.db.session import create_engine_and_sessionmaker, init_db
-from aegisgate.seed import seed_demo_data
+from aegisgate.seed import DEMO_API_KEY, seed_demo_data
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create a configured AegisGate FastAPI application instance."""
     resolved_settings = settings or get_settings()
+    if resolved_settings.require_admin_auth:
+        key = resolved_settings.admin_api_key
+        if (
+            len(key) < 32 or key == DEMO_API_KEY or not key.isascii()
+            or not key.isprintable() or any(c.isspace() for c in key)
+        ):
+            raise ValueError(
+                "Control-plane authentication requires a strong ASCII administrator token "
+                "(32+ characters, no whitespace)"
+            )
     engine, session_factory = create_engine_and_sessionmaker(resolved_settings.database_url)
     gateway = GatewayService(settings=resolved_settings, session_factory=session_factory)
 
@@ -98,11 +109,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok", "service": "aegisgate", "version": __version__}
 
+    admin_deps = [Depends(require_admin)]
+
+    @app.get("/api/v1/control-plane/session", dependencies=admin_deps, tags=["system"])
+    async def control_plane_session() -> dict[str, bool]:
+        return {"authenticated": True, "auth_required": resolved_settings.require_admin_auth}
+
     app.include_router(openai_router)
-    app.include_router(tenants_router)
-    app.include_router(policies_router)
-    app.include_router(telemetry_router)
-    app.include_router(guardrails_router)
+    app.include_router(tenants_router, dependencies=admin_deps)
+    app.include_router(policies_router, dependencies=admin_deps)
+    app.include_router(telemetry_router, dependencies=admin_deps)
+    app.include_router(guardrails_router, dependencies=admin_deps)
 
     return app
 
