@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aegisgate.api.deps import get_db_session
 from aegisgate.db.models import RoutingPolicy, Tenant, VirtualKey, WebhookEndpoint
-from aegisgate.finops.auth import generate_virtual_key
+from aegisgate.finops.auth import generate_virtual_key, hash_api_key
 from aegisgate.schemas.management import (
     TenantCreate,
     TenantRead,
@@ -18,6 +18,7 @@ from aegisgate.schemas.management import (
     WebhookCreate,
     WebhookRead,
 )
+from aegisgate.seed import DEMO_API_KEY
 
 router = APIRouter(prefix="/api/v1", tags=["tenants-and-keys"])
 
@@ -116,6 +117,42 @@ async def toggle_virtual_key(
     await session.commit()
     await session.refresh(vkey)
     return vkey
+
+
+@router.post("/keys/{key_id}/rotate", response_model=VirtualKeyCreatedResponse)
+async def rotate_virtual_key(
+    key_id: str,
+    response: Response,
+    session: AsyncSession = Depends(get_db_session),
+) -> VirtualKeyCreatedResponse:
+    """Replace the credential without resetting its tenant, limits or usage."""
+    vkey = await session.get(VirtualKey, key_id)
+    if vkey is None:
+        raise HTTPException(status_code=404, detail="Virtual key not found")
+    if vkey.key_hash == hash_api_key(DEMO_API_KEY):
+        raise HTTPException(
+            status_code=409,
+            detail="The built-in playground key cannot be rotated. Mint a new key instead.",
+        )
+
+    raw_key, key_prefix, key_hash = generate_virtual_key("live")
+    # Match the old hash so simultaneous rotations cannot both succeed with
+    # incompatible secrets. Updating only credential fields preserves spend
+    # and activation changes made by other transactions.
+    result = await session.execute(
+        update(VirtualKey)
+        .where(VirtualKey.id == key_id, VirtualKey.key_hash == vkey.key_hash)
+        .values(key_prefix=key_prefix, key_hash=key_hash)
+        .returning(VirtualKey)
+        .execution_options(populate_existing=True)
+    )
+    rotated = result.scalar_one_or_none()
+    if rotated is None:
+        raise HTTPException(status_code=409, detail="Key changed; refresh and try again")
+    base = VirtualKeyRead.model_validate(rotated)
+    await session.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return VirtualKeyCreatedResponse(**base.model_dump(), raw_key=raw_key)
 
 
 @router.get("/webhooks", response_model=list[WebhookRead])

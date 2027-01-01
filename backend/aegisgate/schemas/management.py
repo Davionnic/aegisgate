@@ -115,7 +115,7 @@ class VirtualKeyCreate(BaseModel):
 
 
 class VirtualKeyRead(BaseModel):
-    """Serialized virtual key metadata (raw secret is never returned after creation)."""
+    """Serialized virtual key metadata (raw secret is returned only when minted or rotated)."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -135,7 +135,7 @@ class VirtualKeyRead(BaseModel):
 
 
 class VirtualKeyCreatedResponse(VirtualKeyRead):
-    """One-time response exposing the freshly minted raw virtual key."""
+    """One-time response exposing a freshly minted or rotated raw virtual key."""
 
     raw_key: str
 

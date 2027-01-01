@@ -129,6 +129,26 @@ Optional: populate `OPENAI_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `GEMIN
 
 ---
 
+## Virtual key rotation
+
+On the FinOps & Keys page, choose **Rotate** for a virtual key and confirm.
+Alternatively, call `POST /api/v1/keys/{key_id}/rotate` from the trusted
+control plane. The response includes a one-time `raw_key`; copy it to the
+client's secret store, then switch the client to the new key. The old secret
+immediately stops authenticating new requests. Already authenticated requests
+may finish.
+
+Rotation keeps the same key ID, tenant, scopes, policy, budget, accumulated
+spend, rate limit and active/revoked status. It does not reset accounting.
+A revoked key remains revoked after rotation. The fixed showcase playground
+key is excluded to keep the local demo functional; mint a separate key instead.
+
+The demo control plane is intended for a trusted local environment. Protect
+management routes with administrator access before exposing them to a network;
+virtual-key rotation is a privileged operation.
+
+---
+
 ## CLI Benchmark Showcase (`aegisgate`)
 
 AegisGate ships with a Rich-powered Typer CLI for seeding, in-process or live load benchmarking, and declarative YAML scenario execution:

@@ -6,6 +6,7 @@ import {
   fetchPolicies,
   fetchTenants,
   fetchVirtualKeys,
+  rotateVirtualKey,
   toggleVirtualKey,
 } from "../api/client";
 import type {
@@ -21,6 +22,7 @@ export function FinOpsKeys() {
   const [error, setError] = useState<string | null>(null);
   const [mintedKey, setMintedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [rotatingKey, setRotatingKey] = useState<string | null>(null);
 
   // Tenant form
   const [tenantName, setTenantName] = useState("");
@@ -116,6 +118,25 @@ export function FinOpsKeys() {
     }
   };
 
+  const handleRotateKey = async (key: VirtualKeyRead) => {
+    if (!window.confirm(
+      "Rotate " + key.name + "? Its old secret will stop working for new requests. " +
+      "The new secret will be shown once; limits, spend and activation status stay the same."
+    )) return;
+    setRotatingKey(key.id);
+    try {
+      setError(null);
+      const rotated = await rotateVirtualKey(key.id);
+      setMintedKey(rotated.raw_key);
+      setCopied(false);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to rotate key");
+    } finally {
+      setRotatingKey(null);
+    }
+  };
+
   const handleCopyKey = async () => {
     if (!mintedKey) return;
     try {
@@ -135,7 +156,7 @@ export function FinOpsKeys() {
       {mintedKey && (
         <div className="ops-alert success" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
           <div className="mono">
-            ONE-TIME VIRTUAL KEY MINTED: <strong>{mintedKey}</strong>
+            ONE-TIME VIRTUAL KEY (COPY NOW): <strong>{mintedKey}</strong>
           </div>
           <button type="button" className="ops-btn sm emerald" onClick={() => void handleCopyKey()}>
             <Copy size={12} />
@@ -302,10 +323,20 @@ export function FinOpsKeys() {
                         {key.is_active ? "active" : "revoked"}
                       </span>
                     </td>
-                    <td>
+                    <td style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      <button
+                        type="button"
+                        className="ops-btn sm"
+                        disabled={rotatingKey !== null}
+                        onClick={() => void handleRotateKey(key)}
+                      >
+                        <RefreshCw size={12} />
+                        {rotatingKey === key.id ? "Rotating..." : "Rotate"}
+                      </button>
                       <button
                         type="button"
                         className={`ops-btn sm ${key.is_active ? "danger" : "emerald"}`}
+                        disabled={rotatingKey !== null}
                         onClick={() => void handleToggleKey(key.id)}
                       >
                         <Power size={12} />
@@ -401,6 +432,7 @@ export function FinOpsKeys() {
           <button
             type="button"
             className="ops-btn emerald"
+            disabled={rotatingKey !== null}
             onClick={() => void handleCreateKey()}
           >
             <KeyRound size={14} />

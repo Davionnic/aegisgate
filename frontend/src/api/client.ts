@@ -176,6 +176,12 @@ export function createVirtualKey(
   });
 }
 
+export function rotateVirtualKey(keyId: string): Promise<VirtualKeyCreatedResponse> {
+  return apiRequest<VirtualKeyCreatedResponse>("/api/v1/keys/" + encodeURIComponent(keyId) + "/rotate", {
+    method: "POST",
+  });
+}
+
 export function toggleVirtualKey(keyId: string): Promise<VirtualKeyRead> {
   return apiRequest<VirtualKeyRead>(`/api/v1/keys/${encodeURIComponent(keyId)}/toggle`, {
     method: "POST",
