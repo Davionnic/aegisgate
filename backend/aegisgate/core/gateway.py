@@ -541,6 +541,8 @@ class GatewayService:
             response_schema=response_schema,
         )
         shadow = _coerce_provider(policy.shadow_provider) if policy.shadow_provider else None
+        if shadow is not None and provider_rows and shadow.value not in enabled_providers:
+            shadow = None
 
         return _PreparedContext(
             trace_id=trace_id,

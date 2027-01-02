@@ -473,3 +473,34 @@ async def test_gateway_logs_499_and_bills_on_disconnect_after_stop_frame(tmp_pat
         assert round(vkey_after - vkey_before, 6) == round(log.cost_usd, 6)
     finally:
         await engine.dispose()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_gateway_skips_disabled_shadow_provider(tmp_path: Path) -> None:
+    import asyncio
+
+    from sqlalchemy import update
+
+    from aegisgate.db.models import ProviderEndpointConfig
+    from aegisgate.domain.enums import ProviderName
+
+    service, engine = await _build_service(tmp_path)
+    try:
+        async with service.session_factory() as db:
+            await db.execute(
+                update(ProviderEndpointConfig)
+                .where(ProviderEndpointConfig.provider == ProviderName.GEMINI.value)
+                .values(enabled=False)
+            )
+            await db.commit()
+
+        req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[ChatMessageSchema(role="user", content="Do not shadow disabled gemini.")],
+            aegis_cache_bypass=True,
+        )
+        await service.execute_chat(req, DEMO_API_KEY)
+        await asyncio.sleep(0.05)
+        assert service.circuit_registry.get_stats(ProviderName.GEMINI).success_count == 0
+    finally:
+        await engine.dispose()  # type: ignore[attr-defined]
