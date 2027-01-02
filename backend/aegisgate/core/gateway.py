@@ -1081,6 +1081,14 @@ class GatewayService:
                         prompt_tokens = delta.prompt_tokens
                     if delta.completion_tokens > 0:
                         completion_tokens = delta.completion_tokens
+
+                tail = rehydrator.flush()
+                if tail:
+                    emitted_parts.append(tail)
+                    yield _sse_frame(used_model, content=tail)
+
+                yield _sse_frame(used_model, finish_reason="stop")
+                yield "data: [DONE]\n\n"
             except ProviderTransientError as exc:
                 self.circuit_registry.record_failure(provider)
                 raw_partial = "".join(raw_parts)
@@ -1155,14 +1163,6 @@ class GatewayService:
                 if callable(aclose):
                     with contextlib.suppress(Exception):
                         await aclose()
-
-            tail = rehydrator.flush()
-            if tail:
-                emitted_parts.append(tail)
-                yield _sse_frame(used_model, content=tail)
-
-            yield _sse_frame(used_model, finish_reason="stop")
-            yield "data: [DONE]\n\n"
 
             raw_full = "".join(raw_parts)
             emitted_full = "".join(emitted_parts)

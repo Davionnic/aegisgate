@@ -421,3 +421,55 @@ async def test_gateway_logs_499_on_disconnect_after_role_frame(tmp_path: Path) -
         assert log.prompt_tokens > 0
     finally:
         await engine.dispose()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_gateway_logs_499_and_bills_on_disconnect_after_stop_frame(tmp_path: Path) -> None:
+    from sqlalchemy import select
+
+    from aegisgate.db.models import RequestLog, Tenant, VirtualKey
+    from aegisgate.finops import hash_api_key
+
+    service, engine = await _build_service(tmp_path)
+    try:
+        async with service.session_factory() as db:
+            vkey = (
+                await db.execute(
+                    select(VirtualKey).where(VirtualKey.key_hash == hash_api_key(DEMO_API_KEY))
+                )
+            ).scalar_one()
+            tenant_before = (await db.get(Tenant, vkey.tenant_id)).spent_usd  # type: ignore[union-attr]
+            vkey_before = vkey.spent_usd
+            tenant_id = vkey.tenant_id
+            vkey_id = vkey.id
+
+        req = ChatCompletionRequest(
+            model="aegis-balanced",
+            messages=[ChatMessageSchema(role="user", content="Disconnect after stop frame.")],
+            stream=True,
+            aegis_cache_bypass=True,
+        )
+        session = await service.prepare_stream(req, DEMO_API_KEY)
+        saw_stop = False
+        async for chunk in session.chunks:
+            if '"finish_reason": "stop"' in chunk:
+                saw_stop = True
+                break
+        assert saw_stop
+        await session.chunks.aclose()  # type: ignore[attr-defined]
+
+        async with service.session_factory() as db:
+            log = (
+                await db.execute(
+                    select(RequestLog).where(RequestLog.trace_id == session.trace_id)
+                )
+            ).scalar_one_or_none()
+            tenant_after = (await db.get(Tenant, tenant_id)).spent_usd  # type: ignore[union-attr]
+            vkey_after = (await db.get(VirtualKey, vkey_id)).spent_usd  # type: ignore[union-attr]
+        assert log is not None
+        assert log.status_code == 499
+        assert log.cost_usd > 0
+        assert round(tenant_after - tenant_before, 6) == round(log.cost_usd, 6)
+        assert round(vkey_after - vkey_before, 6) == round(log.cost_usd, 6)
+    finally:
+        await engine.dispose()  # type: ignore[attr-defined]
