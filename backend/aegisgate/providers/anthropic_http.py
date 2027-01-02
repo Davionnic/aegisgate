@@ -144,10 +144,18 @@ class AnthropicHTTPProvider(BaseLLMProvider):
             finish_reason = "stop" if stop_reason == "end_turn" else stop_reason
 
             usage = data.get("usage") or {}
-            prompt_tokens = int(
-                usage.get("input_tokens") or estimate_messages_tokens(request.messages)
+            raw_pt = usage.get("input_tokens")
+            raw_ct = usage.get("output_tokens")
+            prompt_tokens = (
+                int(raw_pt)
+                if raw_pt is not None and not isinstance(raw_pt, bool)
+                else estimate_messages_tokens(request.messages)
             )
-            completion_tokens = int(usage.get("output_tokens") or estimate_tokens(content))
+            completion_tokens = (
+                int(raw_ct)
+                if raw_ct is not None and not isinstance(raw_ct, bool)
+                else estimate_tokens(content)
+            )
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderTransientError(
                 status_code=502,
@@ -214,39 +222,56 @@ class AnthropicHTTPProvider(BaseLLMProvider):
                         continue
                     raw_data = stripped[5:].strip()
                     try:
-                        event: dict[str, Any] = json.loads(raw_data)
+                        event: Any = json.loads(raw_data)
                     except json.JSONDecodeError:
                         continue
 
-                    event_type = event.get("type")
-                    if event_type == "message_start":
-                        msg = event.get("message") or {}
-                        if msg.get("model"):
-                            used_model = str(msg["model"])
-                        usage = msg.get("usage") or {}
-                        if usage.get("input_tokens"):
-                            prompt_tokens = int(usage["input_tokens"])
-                    elif event_type == "content_block_delta":
-                        delta = event.get("delta") or {}
-                        text = delta.get("text")
-                        if isinstance(text, str) and text:
-                            accumulated.append(text)
-                            yield ProviderStreamDelta(
-                                provider=self.provider_name,
-                                model=used_model,
-                                delta_text=text,
-                                is_final=False,
-                            )
-                    elif event_type == "message_delta":
-                        delta = event.get("delta") or {}
-                        stop_reason = delta.get("stop_reason")
-                        if stop_reason:
-                            finish_reason = (
-                                "stop" if stop_reason == "end_turn" else str(stop_reason)
-                            )
-                        usage = event.get("usage") or {}
-                        if usage.get("output_tokens"):
-                            completion_tokens = int(usage["output_tokens"])
+                    try:
+                        if not isinstance(event, dict):
+                            raise ValueError("expected JSON object")
+                        event_type = event.get("type")
+                        text: Any = None
+                        if event_type == "message_start":
+                            msg = event.get("message") or {}
+                            if msg.get("model"):
+                                used_model = str(msg["model"])
+                            usage = msg.get("usage") or {}
+                            if usage.get("input_tokens") is not None and not isinstance(
+                                usage.get("input_tokens"), bool
+                            ):
+                                prompt_tokens = int(usage["input_tokens"])
+                        elif event_type == "content_block_delta":
+                            delta = event.get("delta") or {}
+                            text = delta.get("text")
+                        elif event_type == "message_delta":
+                            delta = event.get("delta") or {}
+                            stop_reason = delta.get("stop_reason")
+                            if stop_reason:
+                                finish_reason = (
+                                    "stop" if stop_reason == "end_turn" else str(stop_reason)
+                                )
+                            usage = event.get("usage") or {}
+                            if usage.get("output_tokens") is not None and not isinstance(
+                                usage.get("output_tokens"), bool
+                            ):
+                                completion_tokens = int(usage["output_tokens"])
+                    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+                        raise ProviderTransientError(
+                            status_code=502,
+                            provider=self.provider_name.value,
+                            message=(
+                                f"Upstream {self.provider_name.value} sent malformed stream: {exc}"
+                            ),
+                        ) from exc
+
+                    if event_type == "content_block_delta" and isinstance(text, str) and text:
+                        accumulated.append(text)
+                        yield ProviderStreamDelta(
+                            provider=self.provider_name,
+                            model=used_model,
+                            delta_text=text,
+                            is_final=False,
+                        )
         except httpx.TimeoutException as exc:
             raise ProviderTransientError(
                 status_code=504,

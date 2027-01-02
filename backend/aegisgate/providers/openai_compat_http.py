@@ -142,10 +142,18 @@ class OpenAICompatHTTPProvider(BaseLLMProvider):
             used_model = str(data.get("model") or resolved_model)
 
             usage = data.get("usage") or {}
-            prompt_tokens = int(
-                usage.get("prompt_tokens") or estimate_messages_tokens(request.messages)
+            raw_pt = usage.get("prompt_tokens")
+            raw_ct = usage.get("completion_tokens")
+            prompt_tokens = (
+                int(raw_pt)
+                if raw_pt is not None and not isinstance(raw_pt, bool)
+                else estimate_messages_tokens(request.messages)
             )
-            completion_tokens = int(usage.get("completion_tokens") or estimate_tokens(content))
+            completion_tokens = (
+                int(raw_ct)
+                if raw_ct is not None and not isinstance(raw_ct, bool)
+                else estimate_tokens(content)
+            )
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderTransientError(
                 status_code=502,
@@ -216,20 +224,33 @@ class OpenAICompatHTTPProvider(BaseLLMProvider):
                     if raw_data == "[DONE]":
                         break
                     try:
-                        chunk: dict[str, Any] = json.loads(raw_data)
+                        chunk: Any = json.loads(raw_data)
                     except json.JSONDecodeError:
                         continue
 
-                    if chunk.get("model"):
-                        used_model = str(chunk["model"])
-                    choices = chunk.get("choices") or []
-                    if not choices:
-                        continue
-                    choice = choices[0]
-                    delta = choice.get("delta") or {}
-                    text = delta.get("content")
-                    if choice.get("finish_reason"):
-                        finish_reason = str(choice["finish_reason"])
+                    try:
+                        if not isinstance(chunk, dict):
+                            raise ValueError("expected JSON object")
+                        if chunk.get("model"):
+                            used_model = str(chunk["model"])
+                        choices = chunk.get("choices") or []
+                        if not choices:
+                            continue
+                        choice = choices[0]
+                        if not isinstance(choice, dict):
+                            raise ValueError("expected choice object")
+                        delta = choice.get("delta") or {}
+                        text = delta.get("content")
+                        if choice.get("finish_reason"):
+                            finish_reason = str(choice["finish_reason"])
+                    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+                        raise ProviderTransientError(
+                            status_code=502,
+                            provider=self.provider_name.value,
+                            message=(
+                                f"Upstream {self.provider_name.value} sent malformed stream: {exc}"
+                            ),
+                        ) from exc
                     if isinstance(text, str) and text:
                         accumulated.append(text)
                         yield ProviderStreamDelta(

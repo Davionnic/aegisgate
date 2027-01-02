@@ -222,3 +222,75 @@ async def test_http_providers_wrap_malformed_200_as_transient_error(factory: str
         assert exc_info.value.status_code == 502
     finally:
         await client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("factory", ["openai", "anthropic", "gemini"])
+async def test_http_providers_wrap_malformed_sse_and_preserve_zero_usage(factory: str) -> None:
+    from typing import Any
+
+    import httpx
+
+    from aegisgate.domain.enums import ProviderName
+    from aegisgate.domain.types import ChatTurn, InternalChatRequest, ProviderTransientError
+    from aegisgate.providers.anthropic_http import AnthropicHTTPProvider
+    from aegisgate.providers.gemini_http import GeminiHTTPProvider
+    from aegisgate.providers.openai_compat_http import OpenAICompatHTTPProvider
+
+    def _bad_sse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            text="data: null\n\n",
+            headers={"content-type": "text/event-stream"},
+            request=request,
+        )
+
+    def _zero_usage(request: httpx.Request) -> httpx.Response:
+        if factory == "openai":
+            body: dict[str, Any] = {
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0},
+            }
+        elif factory == "anthropic":
+            body = {
+                "content": [{"type": "text", "text": "ok"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 0, "output_tokens": 0},
+            }
+        else:
+            body = {
+                "candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 0, "candidatesTokenCount": 0},
+            }
+        return httpx.Response(200, json=body, request=request)
+
+    req = InternalChatRequest(
+        trace_id="tr_sse_zero",
+        tenant_id="t1",
+        key_id="k1",
+        policy_slug="default",
+        model="auto",
+        messages=[ChatTurn(role="user", content="hi")],
+    )
+    for handler, expect_err in ((_bad_sse, True), (_zero_usage, False)):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        if factory == "openai":
+            provider: Any = OpenAICompatHTTPProvider(
+                ProviderName.OPENAI, "https://example.invalid/v1", "gpt-4o-mini", "k", client=client
+            )
+        elif factory == "anthropic":
+            provider = AnthropicHTTPProvider(api_key="k", client=client)
+        else:
+            provider = GeminiHTTPProvider(api_key="k", client=client)
+        try:
+            if expect_err:
+                with pytest.raises(ProviderTransientError) as exc_info:
+                    async for _ in provider.stream(req):
+                        pass
+                assert exc_info.value.status_code == 502
+            else:
+                res = await provider.complete(req)
+                assert res.prompt_tokens == 0
+                assert res.completion_tokens == 0
+        finally:
+            await client.aclose()

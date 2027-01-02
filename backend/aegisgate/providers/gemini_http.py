@@ -143,11 +143,17 @@ class GeminiHTTPProvider(BaseLLMProvider):
                 raise ValueError("expected JSON object")
             content, finish_reason = self._extract_candidate_text(data)
             usage = data.get("usageMetadata") or {}
-            prompt_tokens = int(
-                usage.get("promptTokenCount") or estimate_messages_tokens(request.messages)
+            raw_pt = usage.get("promptTokenCount")
+            raw_ct = usage.get("candidatesTokenCount")
+            prompt_tokens = (
+                int(raw_pt)
+                if raw_pt is not None and not isinstance(raw_pt, bool)
+                else estimate_messages_tokens(request.messages)
             )
-            completion_tokens = int(
-                usage.get("candidatesTokenCount") or estimate_tokens(content)
+            completion_tokens = (
+                int(raw_ct)
+                if raw_ct is not None and not isinstance(raw_ct, bool)
+                else estimate_tokens(content)
             )
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderTransientError(
@@ -218,18 +224,33 @@ class GeminiHTTPProvider(BaseLLMProvider):
                         continue
                     raw_data = stripped[5:].strip()
                     try:
-                        chunk: dict[str, Any] = json.loads(raw_data)
+                        chunk: Any = json.loads(raw_data)
                     except json.JSONDecodeError:
                         continue
 
-                    text, chunk_reason = self._extract_candidate_text(chunk)
-                    if chunk_reason:
-                        finish_reason = chunk_reason
-                    usage = chunk.get("usageMetadata") or {}
-                    if usage.get("promptTokenCount"):
-                        prompt_tokens = int(usage["promptTokenCount"])
-                    if usage.get("candidatesTokenCount"):
-                        completion_tokens = int(usage["candidatesTokenCount"])
+                    try:
+                        if not isinstance(chunk, dict):
+                            raise ValueError("expected JSON object")
+                        text, chunk_reason = self._extract_candidate_text(chunk)
+                        if chunk_reason:
+                            finish_reason = chunk_reason
+                        usage = chunk.get("usageMetadata") or {}
+                        if usage.get("promptTokenCount") is not None and not isinstance(
+                            usage.get("promptTokenCount"), bool
+                        ):
+                            prompt_tokens = int(usage["promptTokenCount"])
+                        if usage.get("candidatesTokenCount") is not None and not isinstance(
+                            usage.get("candidatesTokenCount"), bool
+                        ):
+                            completion_tokens = int(usage["candidatesTokenCount"])
+                    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+                        raise ProviderTransientError(
+                            status_code=502,
+                            provider=self.provider_name.value,
+                            message=(
+                                f"Upstream {self.provider_name.value} sent malformed stream: {exc}"
+                            ),
+                        ) from exc
 
                     if text:
                         accumulated.append(text)
